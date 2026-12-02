@@ -72,6 +72,21 @@ struct StackNestSessionRequestTests {
         #expect(manifest.pageCount == 3)
     }
 
+    @Test("見立てで bookIdentity と pageNames を両方設定すると、セッションの manifest に両方が出る")
+    func manifestCarriesBothIdentityAndPageNames() async throws {
+        let stub = StackNestStubServer(pageCount: 2)
+        stub.setBookIdentity("sn1:both")
+        stub.setPageNames(["x/1.jpg", "x/2.jpg"])
+        var configuration = stub.configuration()
+        configuration.requestsPageNames = true
+        let session = StackNestBookSession(reference: try stub.reference(), configuration: configuration)
+        let manifest = try await session.manifest()
+        #expect(manifest.bookIdentity == "sn1:both")
+        #expect(manifest.pageNames == ["x/1.jpg", "x/2.jpg"])
+        #expect(stub.requests.last?.url.query == "pageNames=1")
+        session.close()
+    }
+
     @Test("manifest は読んだものを使い回し、refresh: true で読み直す")
     func manifestIsReusedUntilRefreshed() async throws {
         let stub = StackNestStubServer(pageCount: 3)

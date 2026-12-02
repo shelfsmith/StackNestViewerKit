@@ -41,33 +41,16 @@ public struct StackNestBookManifest: Sendable, Equatable {
                   pageNames: nil)
     }
 
-    /// 値から作る（`bookIdentity` つき）。前の版の `init(pageCount:direction:format:etag:)` を残すため、既定値ではなく別の init にする
-    /// （既定値の引数を足すと、前の版の init が公開の面から消える）。
+    /// 値から作る（`bookIdentity`・`pageNames` つき。どちらも省略でき、省略すると nil）。前の版の
+    /// `init(pageCount:direction:format:etag:)` は公開の面に残すため別に置く（既定値の引数だけにすると、前の版の init が
+    /// 公開の面から消える）。値はそのまま持ち、`parse(_:)` のような形の検査はしない。
     ///
-    /// Creates a manifest from values, with `bookIdentity`. A separate initializer rather than a defaulted argument keeps
-    /// the previous `init(pageCount:direction:format:etag:)` in the public interface.
+    /// Creates a manifest from values, with `bookIdentity` and `pageNames` (each optional; omitted means nil). The
+    /// previous `init(pageCount:direction:format:etag:)` stays as a separate initializer so it remains in the public
+    /// interface (defaulted arguments alone would remove it). The values are kept as given, without the shape checks
+    /// `parse(_:)` makes.
     public init(pageCount: Int, direction: StackNestReadingDirection?, format: String?, etag: String?,
-                bookIdentity: String?)
-    {
-        self.init(pageCount: pageCount, direction: direction, format: format, etag: etag, bookIdentity: bookIdentity,
-                  pageNames: nil)
-    }
-
-    /// 値から作る（`pageNames` つき）。前の版の `init(pageCount:direction:format:etag:)` を残すため、既定値ではなく別の init にする
-    /// （既定値の引数を足すと、前の版の init が公開の面から消える）。
-    ///
-    /// Creates a manifest from values, with `pageNames`. A separate initializer rather than a defaulted argument keeps
-    /// the previous `init(pageCount:direction:format:etag:)` in the public interface.
-    public init(pageCount: Int, direction: StackNestReadingDirection?, format: String?, etag: String?,
-                pageNames: [String]?)
-    {
-        self.init(pageCount: pageCount, direction: direction, format: format, etag: etag, bookIdentity: nil,
-                  pageNames: pageNames)
-    }
-
-    /// 両方の項目を取る内部の init。
-    init(pageCount: Int, direction: StackNestReadingDirection?, format: String?, etag: String?,
-         bookIdentity: String?, pageNames: [String]?)
+                bookIdentity: String? = nil, pageNames: [String]? = nil)
     {
         self.pageCount = pageCount
         self.direction = direction

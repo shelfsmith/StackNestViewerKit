@@ -101,6 +101,24 @@ struct PublicAPITests {
         session.close()
     }
 
+    @Test("manifest の init は bookIdentity・pageNames を省略して呼べる（片方だけ・両方）")
+    func manifestInitializerWithOptionalFields() {
+        let identityOnly = StackNestBookManifest(pageCount: 1, direction: nil, format: nil, etag: nil,
+                                                 bookIdentity: "sn1-x")
+        #expect(identityOnly.bookIdentity == "sn1-x")
+        #expect(identityOnly.pageNames == nil)
+        let namesOnly = StackNestBookManifest(pageCount: 1, direction: nil, format: nil, etag: nil,
+                                              pageNames: ["x.jpg"])
+        #expect(namesOnly.bookIdentity == nil)
+        #expect(namesOnly.pageNames == ["x.jpg"])
+        let both = StackNestBookManifest(pageCount: 1, direction: nil, format: nil, etag: nil,
+                                         bookIdentity: "sn1-x", pageNames: ["x.jpg"])
+        #expect(both.bookIdentity == "sn1-x")
+        #expect(both.pageNames == ["x.jpg"])
+        #expect(both != identityOnly)
+        #expect(both != namesOnly)
+    }
+
     @Test("ビューアの試験に置く自己点検（Info.plist の宣言）")
     func selfCheckOfTheDeclaration() {
         let info: [String: Any] = [StackNestViewerSupport.infoPlistKey: [StackNestViewerSupport.versionsKey: [1]]]

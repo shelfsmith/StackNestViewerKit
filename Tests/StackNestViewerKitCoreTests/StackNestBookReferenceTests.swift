@@ -362,6 +362,48 @@ struct StackNestBookManifestTests {
                     .pageNames == [exact])
     }
 
+    @Test("bookIdentity と pageNames が両方ある manifest は両方を読む")
+    func manifestReadsBothIdentityAndPageNames() throws {
+        let data = Data(#"{"pageCount":2,"bookIdentity":"sn1-abc","pageNames":["a.jpg","b.jpg"]}"#.utf8)
+        let manifest = try StackNestBookManifest.parse(data)
+        #expect(manifest.bookIdentity == "sn1-abc")
+        #expect(manifest.pageNames == ["a.jpg", "b.jpg"])
+    }
+
+    @Test("形の外れた bookIdentity は nil にし、pageNames は残す")
+    func invalidIdentityKeepsPageNames() throws {
+        let data = Data(#"{"pageCount":2,"bookIdentity":"bad id","pageNames":["a.jpg","b.jpg"]}"#.utf8)
+        let manifest = try StackNestBookManifest.parse(data)
+        #expect(manifest.bookIdentity == nil)
+        #expect(manifest.pageNames == ["a.jpg", "b.jpg"])
+    }
+
+    @Test("数の合わない pageNames は nil にし、bookIdentity は残す")
+    func invalidPageNamesKeepsIdentity() throws {
+        let data = Data(#"{"pageCount":2,"bookIdentity":"sn1-abc","pageNames":["a.jpg"]}"#.utf8)
+        let manifest = try StackNestBookManifest.parse(data)
+        #expect(manifest.bookIdentity == "sn1-abc")
+        #expect(manifest.pageNames == nil)
+    }
+
+    @Test("両方を取る init: 両方が同じなら等しく、どちらか一方が違えば等しくない")
+    func combinedInitAndEquality() {
+        func make(_ identity: String?, _ names: [String]?) -> StackNestBookManifest {
+            StackNestBookManifest(pageCount: 2, direction: .rightToLeft, format: "archive", etag: "e",
+                                  bookIdentity: identity, pageNames: names)
+        }
+        let both = make("sn1-abc", ["a.jpg", "b.jpg"])
+        #expect(both.bookIdentity == "sn1-abc")
+        #expect(both.pageNames == ["a.jpg", "b.jpg"])
+        #expect(both == make("sn1-abc", ["a.jpg", "b.jpg"]))
+        #expect(both != make("sn1-other", ["a.jpg", "b.jpg"]))
+        #expect(both != make("sn1-abc", ["a.jpg", "c.jpg"]))
+        #expect(both != make(nil, ["a.jpg", "b.jpg"]))
+        #expect(both != make("sn1-abc", nil))
+        #expect(make(nil, nil) == StackNestBookManifest(pageCount: 2, direction: .rightToLeft, format: "archive",
+                                                        etag: "e"))
+    }
+
     @Test("ページ数が無い・整数でない・上限を超える・壊れた JSON は .invalidResponse")
     func rejectsBrokenManifests() {
         for body in [#"{}"#, #"{"pageCount":"3"}"#, #"{"pageCount":true}"#, #"{"pageCount":1.5}"#,
