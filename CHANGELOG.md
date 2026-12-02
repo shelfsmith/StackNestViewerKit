@@ -13,6 +13,8 @@ Release notes.
 
 - 書き戻しの役で、送信の最中に止まった新しいページが、送信の失敗の後に送られないまま残ることがあった（まとめ待ちが送信の終わりより先に発火して空振りし、次の `note`・`flush`・`close` まで送られなかった。時間切れの失敗はまとめ待ちより長いので、この順がふつう）。失敗の後にまとめ待ちを張り直す（最初に止まった時刻から数えるので、`maxWait` を過ぎていればすぐ送る）。失敗したページそのものしか残っていないとき、送信の最中に `flush()` を受けたときに止まっていたページ（`flush` は成功した後にだけ送る約束）は、これまでどおりすぐには送らない（その flush の後に止まったページは、自分のまとめ待ちで送る）。
   A progress reporter could leave a newer page unsent after a failed send: the batching wait fired while the send was still in flight and did nothing, so the page waited for the next `note`, `flush` or `close` (a timeout outlasts the batching wait, so this was the usual order). The batching wait is now re-armed after the failure (counted from when the page first waited, so it goes out at once once `maxWait` has passed). When only the failed page itself remains, or the page had already waited when `flush()` was called during the send (`flush` sends only after a success), nothing is sent right away, as before; a page noted after that flush gets its own batching wait.
+- `prefetch(_:maxWidth:)` にキャッシュの枚数いっぱいの希望を渡し続けると、新しく届いた先読みが次に読むページを追い出し、そのページを開くたびに取り直していた（キャッシュにある希望のページを、古いまま残していた）。指示のたびに、持っている希望のページを近い順に新しくし、先に追い出されるのは表示し終えたページ、次に遠い希望のページになるようにした。
+  Passing `prefetch(_:maxWidth:)` as many pages as the cache holds made each newly prefetched page push out the page to be read next, so opening it fetched it again on every page turn (wanted pages already in the cache were left as the oldest entries). Each instruction now refreshes the wanted pages already cached, nearest last, so pages already shown are evicted first, then the farthest wanted pages.
 
 ## [0.2.0] - 2026-10-19
 
