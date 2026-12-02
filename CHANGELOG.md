@@ -9,6 +9,11 @@ Release notes.
 
 ## [Unreleased]
 
+### 追加 / Added
+
+- `StackNestBookManifest.bookIdentity`。StackNest が manifest に付ける本の同一性（同じライブラリの同じ本なら、改題・移動・StackNest の再起動・リモートの本の中継を通しても同じ値）。ビューアが本ごとの記録の鍵に使える。付かない・形が外れるときは nil（manifest は断らない）。見立ての `StackNestStubServer.setBookIdentity(_:)` で試せる。`StackNestBookManifest` の `==` は同一性も比べる。
+  `StackNestBookManifest.bookIdentity`, the book identity StackNest adds to the manifest (the same value for the same book of the same library across renames, moves, StackNest restarts and the relay for remote books), which viewers can use as the key for what they keep per book. nil when absent or malformed (the manifest is still accepted). Try it with the stub's `StackNestStubServer.setBookIdentity(_:)`. `StackNestBookManifest`'s `==` includes the identity.
+
 ### 修正 / Fixed
 
 - 書き戻しの役で、送信の最中に止まった新しいページが、送信の失敗の後に送られないまま残ることがあった（まとめ待ちが送信の終わりより先に発火して空振りし、次の `note`・`flush`・`close` まで送られなかった。時間切れの失敗はまとめ待ちより長いので、この順がふつう）。失敗の後にまとめ待ちを張り直す（最初に止まった時刻から数えるので、`maxWait` を過ぎていればすぐ送る）。失敗したページそのものしか残っていないとき、送信の最中に `flush()` を受けたときに止まっていたページ（`flush` は成功した後にだけ送る約束）は、これまでどおりすぐには送らない（その flush の後に止まったページは、自分のまとめ待ちで送る）。
