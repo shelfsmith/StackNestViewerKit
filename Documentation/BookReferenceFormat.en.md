@@ -213,6 +213,6 @@ Changes to this document that don't change the format version.
 |---|---|
 | 2026-10-10 | Moved to the StackNestViewerKit repository. Added `kit=` to the identification header, relayed pages, the characters of `token`, the accepted forms of `expiresAt` and StackNestViewerKit's loopback default |
 | 2026-10-18 | Added that StackNestViewerKit checks the shape of the `book` path by default (`allowsAnyBookPath`), and the security reason for it |
-| 2026-10-19 | Added `bookIdentity` (the book's identity) to `manifest` |
-| 2026-10-19 | Added `pageNames` (the page names) to `manifest?pageNames=1` |
-| 2026-10-19 | Added `handoff` (the group of books handed over together) to the reference file |
+| 2026-12-02 | Added `bookIdentity` (the book's identity) to `manifest` |
+| 2026-12-02 | Added `pageNames` (the page names) to `manifest?pageNames=1` |
+| 2026-12-02 | Added `handoff` (the group of books handed over together) to the reference file |

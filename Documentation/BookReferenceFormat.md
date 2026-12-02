@@ -213,6 +213,6 @@ API の詳しい仕様は StackNest のサーバが配る `/openapi.yaml`（`/do
 |---|---|
 | 2026-10-10 | StackNestViewerKit のリポジトリへ移した。名乗りの `kit=`・中継のページ・`token` の文字・`expiresAt` の読める形・StackNestViewerKit の既定の宛先（loopback）を書き足した |
 | 2026-10-18 | StackNestViewerKit が既定で `book` のパスの形を確かめること（`allowsAnyBookPath`）と、そのセキュリティ上の理由を書き足した |
-| 2026-10-19 | `manifest` の `bookIdentity`（本の同一性）を書き足した |
-| 2026-10-19 | `manifest?pageNames=1` の `pageNames`（ページの名前）を書き足した |
-| 2026-10-19 | 参照ファイルの `handoff`（いっしょに渡した本の組）を書き足した |
+| 2026-12-02 | `manifest` の `bookIdentity`（本の同一性）を書き足した |
+| 2026-12-02 | `manifest?pageNames=1` の `pageNames`（ページの名前）を書き足した |
+| 2026-12-02 | 参照ファイルの `handoff`（いっしょに渡した本の組）を書き足した |
