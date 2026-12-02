@@ -35,7 +35,8 @@ struct StackNestPrefetchTests {
         // 0 を表示して 1〜3 を先読みし、1 へ進んで 2〜4 を先読みし、2 を開く。
         _ = try await session.page(0)
         session.prefetch([1, 2, 3])
-        #expect(await waitUntil { stub.requestCount(.page(3)) == 1 && session.cachedKeysForTesting.contains(pageKey(3)) })
+        // 1〜3 は同時に飛ぶので、3 だけを待つと 2 がまだ届かないうちに次の指示へ進み、並びが変わりうる。全部を待つ。
+        #expect(await waitUntil { [1, 2, 3].allSatisfy { session.cachedKeysForTesting.contains(pageKey($0)) } })
         _ = try await session.page(1)
         session.prefetch([2, 3, 4])
         #expect(await waitUntil { stub.requestCount(.page(4)) == 1 && session.cachedKeysForTesting.contains(pageKey(4)) })
