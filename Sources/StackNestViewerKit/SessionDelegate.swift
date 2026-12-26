@@ -6,6 +6,8 @@ final class ResponseSink: @unchecked Sendable {
         var statusCode: Int?
         var contentType: String?
         var libraryLocked = false
+        /// `Retry-After` の値。
+        var retryAfter: String?
         var data = Data()
         var error: (any Error)?
         var exceededLimit = false
@@ -15,18 +17,21 @@ final class ResponseSink: @unchecked Sendable {
 
     private let lock = NSLock()
     private let limit: Int
+    private let readsErrorBodies: Bool
     private let onComplete: @Sendable (Outcome) -> Void
     private var outcome = Outcome()
     /// 申告に合わせて先に確保した大きさ（試験が見る）。
     private var reserved = 0
 
-    init(limit: Int, onComplete: @escaping @Sendable (Outcome) -> Void) {
+    /// `readsErrorBodies` が true なら、2xx でない応答の本文も上限まで受け取る（断りの理由を本文で返す道のため）。
+    init(limit: Int, readsErrorBodies: Bool = false, onComplete: @escaping @Sendable (Outcome) -> Void) {
         self.limit = limit
+        self.readsErrorBodies = readsErrorBodies
         self.onComplete = onComplete
     }
 
     /// 応答の見出しを受ける。申告（`Content-Length`）が上限を超えたら false（1 バイトも受け取らずに断る）。
-    /// 2xx でない応答も false: 振り分けに使うのは状態コードと見出しだけで、本文は使わない。上限より先に状態コードを
+    /// 2xx でない応答も（`readsErrorBodies` でなければ）false: 振り分けに使うのは状態コードと見出しだけで、本文は使わない。上限より先に状態コードを
     /// 見る（大きな本文を申告した 401・404 などが、一時的な「応答が大きすぎる」に化けないように）。
     func receive(_ response: URLResponse) -> Bool {
         lock.withLock {
@@ -34,7 +39,8 @@ final class ResponseSink: @unchecked Sendable {
                 outcome.statusCode = http.statusCode
                 outcome.contentType = http.value(forHTTPHeaderField: "Content-Type")
                 outcome.libraryLocked = http.value(forHTTPHeaderField: "X-Library-Locked") == "1"
-                guard (200..<300).contains(http.statusCode) else {
+                outcome.retryAfter = http.value(forHTTPHeaderField: "Retry-After")
+                guard readsErrorBodies || (200..<300).contains(http.statusCode) else {
                     outcome.endedAfterHeaders = true
                     return false
                 }
@@ -87,7 +93,8 @@ final class ResponseSink: @unchecked Sendable {
 /// （`URLSession` は無効化するまで delegate を強く持つので、セッションを持たせると 1 冊ごとに漏れる）。
 ///
 /// 役目は 2 つ: ①リダイレクトに付いて行かない（鍵を別の宛先へ渡さない。3xx はそのまま応答になり、`.httpStatus`
-/// で失敗する） ②2xx の本文を上限を見ながら受け取る（2xx でない応答は見出しで打ち切る）。メソッドは完了ハンドラの形で書く。形が SDK の宣言と食い違うと、
+/// で失敗する） ②本文を上限を見ながら受け取る（2xx でない応答は、受け皿が求めなければ見出しで打ち切る）。
+/// 本のセッションと `StackNestReopener` が、それぞれ自分の 1 つを持つ。メソッドは完了ハンドラの形で書く。形が SDK の宣言と食い違うと、
 /// 任意の要求なので黙って呼ばれなくなる（リダイレクトに付いて行く）。試験 `redirectIsRefused` が見張る。
 final class SessionDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let lock = NSLock()

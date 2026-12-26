@@ -61,6 +61,24 @@ public final class StackNestStubServer: @unchecked Sendable {
         public let progressPage: Int?
     }
 
+    /// 届いた開き直しの頼みの記録（券は持たない）。 / A recorded reopen request (never the ticket).
+    public struct RecordedReopenRequest: Sendable, Hashable {
+        /// HTTP のメソッド。 / The HTTP method.
+        public let method: String
+        /// 要求のパス。 / The request path.
+        public let path: String
+        /// 要求のクエリ（無ければ nil）。 / The request query, or nil.
+        public let query: String?
+        /// `Authorization` が `Bearer <この見立ての券>` と一致したか。 / Whether `Authorization` matched this stub's ticket.
+        public let matchesTicket: Bool
+        /// `Content-Type` の値。 / The `Content-Type` header.
+        public let contentType: String?
+        /// 本文。 / The request body.
+        public let body: Data
+        /// `X-StackNest-Viewer` の値。 / The identification header.
+        public let identification: String?
+    }
+
     let id = UUID().uuidString
     private let lock = NSLock()
     private var pageCount: Int
@@ -72,6 +90,8 @@ public final class StackNestStubServer: @unchecked Sendable {
     private var gates: [Route: StubGate] = [:]
     private var log: [RecordedRequest] = []
     private var stopped = 0
+    private var reopenResponses: [Response] = []
+    private var reopenLog: [RecordedReopenRequest] = []
 
     /// 見立てを作る。作った時点で登録され、解放されると外れる。
     ///
@@ -169,9 +189,84 @@ public final class StackNestStubServer: @unchecked Sendable {
     /// 行き先ごとの要求の数。 / The number of requests to `route`.
     public func requestCount(_ route: Route) -> Int { requests.filter { $0.route == route }.count }
 
+    // MARK: - 開き直し
+
+    /// この見立ての開き直しの券の文字列（見立てごとに違う）。参照ファイルに `with(reopenTicketToken:)` で付ける。
+    ///
+    /// This stub's reopen ticket string (different for every stub). Attach it with `with(reopenTicketToken:)`.
+    public var reopenTicketToken: String { Self.reopenTokenPrefix + id }
+
+    /// 開き直しの頼みへの応答を、届いた順に返すよう決める。使い切ったら最後の応答を繰り返す。空なら既定
+    /// （200 `{"result":"handedOver"}`）に戻す。
+    ///
+    /// Sets the responses to reopen requests, returned in order; the last one repeats. An empty array restores the
+    /// default (200 `{"result":"handedOver"}`).
+    public func onReopen(_ responses: [Response]) { lock.withLock { reopenResponses = responses } }
+
+    /// 届いた開き直しの頼み（届いた順。`requests` には入らない）。
+    ///
+    /// Reopen requests received, in order (not included in `requests`).
+    public var reopenRequests: [RecordedReopenRequest] { lock.withLock { reopenLog } }
+
+    /// 見立てを差し込んだ `StackNestReopener` の設定。見立ては動いている StackNest の代わりなので、
+    /// `isRunning` は true を返し、起動の処理は何もしない
+    /// （実物の StackNest を起動しない。起動を試すには `launcher` を差し替える）。この設定で作った役は見立てを強く持つ。
+    /// 見立てが知らない券や、`bookURL` と違うポートへの頼みは接続不可になる。
+    ///
+    /// A `StackNestReopener` configuration routed to this stub. The stub stands in for a running StackNest, so
+    /// `isRunning` returns true and launching does nothing; the real StackNest is never launched (replace `launcher` to test launching). A reopener built from it keeps
+    /// the stub alive. Requests with an unknown ticket, or to a port other than `bookURL`'s, can't connect.
+    public func reopenConfiguration() -> StackNestReopener.Configuration {
+        var configuration = StackNestReopener.Configuration()
+        configuration.makeURLSessionConfiguration = self.configuration().makeURLSessionConfiguration
+        configuration.launcher = StackNestLauncher(isRunning: { true }, launch: {})
+        return configuration
+    }
+
+    private static let reopenTokenPrefix = "stub-reopen."
+
+    /// 開き直しの頼みを受ける見立てを券で引く（この道の URL には見立ての ID が無い）。
+    private static func reopenServer(for request: URLRequest) -> StackNestStubServer? {
+        guard let url = request.url, url.path == "/api/v1/viewer/reopen",
+              let ticket = request.value(forHTTPHeaderField: "Authorization")?.split(separator: " ").last,
+              ticket.hasPrefix(reopenTokenPrefix),
+              let server = server(id: String(ticket.dropFirst(reopenTokenPrefix.count)))
+        else { return nil }
+        let base = server.bookURL
+        return url.scheme == base.scheme && url.host() == base.host() && url.port == base.port ? server : nil
+    }
+
+    private func handleReopen(_ request: URLRequest, body: Data) -> Response {
+        lock.withLock {
+            reopenLog.append(RecordedReopenRequest(
+                method: request.httpMethod ?? "GET", path: request.url?.path ?? "", query: request.url?.query,
+                matchesTicket: request.value(forHTTPHeaderField: "Authorization") == "Bearer \(reopenTicketToken)",
+                contentType: request.value(forHTTPHeaderField: "Content-Type"), body: body,
+                identification: request.value(forHTTPHeaderField: StackNestViewerIdentification.headerName)))
+            guard let next = reopenResponses.first else {
+                return .status(200, headers: ["Content-Type": "application/json"],
+                               body: Data(#"{"result":"handedOver"}"#.utf8))
+            }
+            if reopenResponses.count > 1 { reopenResponses.removeFirst() }
+            return next
+        }
+    }
+
     // MARK: - URLProtocol から
 
-    func handle(_ request: URLRequest, body: Data) -> (Response, StubGate?) {
+    /// 要求の行き先の見立てと応答。どの見立ても知らない要求は nil（接続不可になる）。
+    static func answer(_ request: URLRequest, body: @autoclosure () -> Data) -> (Response, StubGate?)? {
+        if let server = server(for: request.url) { return server.handle(request, body: body()) }
+        if let server = reopenServer(for: request) { return (server.handleReopen(request, body: body()), nil) }
+        return nil
+    }
+
+    /// 数えるのは本の API の要求だけ（`requests` と同じ範囲。開き直しの頼みは数えない）。
+    static func noteStopped(_ request: URLRequest) {
+        server(for: request.url)?.noteStopped()
+    }
+
+    private func handle(_ request: URLRequest, body: Data) -> (Response, StubGate?) {
         let url = request.url!
         // 宛先のホストは見ない（宛先の制限を広げた試験でも、同じ見立てへ届く）。基点のパスの後ろを道とする。
         let basePath = bookURL.path + "/"
@@ -193,7 +288,7 @@ public final class StackNestStubServer: @unchecked Sendable {
         }
     }
 
-    func noteStopped() { lock.withLock { stopped += 1 } }
+    private func noteStopped() { lock.withLock { stopped += 1 } }
 
     private func defaultResponse(_ route: Route, includesPageNames: Bool) -> Response {
         switch route {
@@ -246,12 +341,15 @@ public final class StackNestStubServer: @unchecked Sendable {
         registryLock.withLock { registry[id] = nil }
     }
 
-    static func server(for url: URL?) -> StackNestStubServer? {
+    private static func server(for url: URL?) -> StackNestStubServer? {
         guard let components = url?.pathComponents, let index = components.firstIndex(of: "libraries"),
               index + 1 < components.count
         else { return nil }
-        let id = components[index + 1]
-        return registryLock.withLock { registry[id]?.server }
+        return server(id: components[index + 1])
+    }
+
+    private static func server(id: String) -> StackNestStubServer? {
+        registryLock.withLock { registry[id]?.server }
     }
 }
 
@@ -307,11 +405,10 @@ final class StackNestStubProtocol: URLProtocol, @unchecked Sendable {
 
     override func startLoading() {
         let request = self.request
-        guard let server = StackNestStubServer.server(for: request.url) else {
+        guard let (response, gate) = StackNestStubServer.answer(request, body: Self.body(of: request)) else {
             client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
             return
         }
-        let (response, gate) = server.handle(request, body: Self.body(of: request))
         // 応答は要求ごとの専用のスレッドから流す（止める応答で URL の読み込みのスレッドを塞がない。GCD の
         // グローバルなキューは、協調スレッドがふさがった試験で一緒に止まりうるので使わない）。
         let thread = Thread { [self] in
@@ -334,7 +431,7 @@ final class StackNestStubProtocol: URLProtocol, @unchecked Sendable {
             isStopped = true
             return !isDelivered
         }
-        if cancelled { StackNestStubServer.server(for: request.url)?.noteStopped() }
+        if cancelled { StackNestStubServer.noteStopped(request) }
     }
 
     private func deliver(_ response: StackNestStubServer.Response, for request: URLRequest) {

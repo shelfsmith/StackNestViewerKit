@@ -3,7 +3,7 @@ import Foundation
 /// 既定の文言の表（英日）。String Catalog ではなくコードの表にしてある: ホストがアプリの中の言語設定を持つとき
 /// 言語を引数で渡せる・リソースのバンドルを持たない（同梱・署名の手順に響かない）・件数が少ない、のため。
 /// `%@` はアプリの名前、`%lld` は状態コード。
-enum StackNestMessages {
+package enum StackNestMessages {
     struct Entry {
         let english: String
         let japanese: String
@@ -70,7 +70,7 @@ enum StackNestMessages {
     }
 
     /// 文言に入れるアプリの名前（`CFBundleDisplayName` → `CFBundleName` → プロセス名）。
-    static func defaultAppName(bundle: Bundle = .main) -> String {
+    package static func defaultAppName(bundle: Bundle = .main) -> String {
         for key in ["CFBundleDisplayName", "CFBundleName"] {
             if let name = bundle.object(forInfoDictionaryKey: key) as? String,
                !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

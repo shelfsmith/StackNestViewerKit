@@ -15,14 +15,14 @@ A Swift package for external viewers to read StackNest books and write the readi
 - `StackNestViewerKit`: 本のセッション（async と同期）・先読み・読書位置の書き戻し（Core を再輸出する）
 - `StackNestViewerKitTesting`: ビューアの試験のための `URLProtocol` の見立てとサンプル
 
-依存パッケージは無い（Foundation だけ）。形式の文書は [Documentation/BookReferenceFormat.md](Documentation/BookReferenceFormat.md)
+依存パッケージは無い（macOS 標準のフレームワークだけ）。形式の文書は [Documentation/BookReferenceFormat.md](Documentation/BookReferenceFormat.md)
 （[English](Documentation/BookReferenceFormat.en.md)）。
 
 [StackNest](https://github.com/shelfsmith/stacknest) is an image book library manager for the Mac. It hands a
 supporting viewer a reference file (`.stacknestbook`) instead of the book's file; the viewer fetches pages one at a
 time from the API on 127.0.0.1 named in the file and writes the reading position back. This kit implements that
 contract (format, declaration, identification, status codes, token handling) in one place, so integrating takes a
-few dozen lines. It has no dependencies beyond Foundation. The format is documented in
+few dozen lines. It has no dependencies beyond macOS's own frameworks. The format is documented in
 [Documentation/BookReferenceFormat.en.md](Documentation/BookReferenceFormat.en.md).
 
 ## すぐに試す / Quick Start

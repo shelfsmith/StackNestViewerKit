@@ -130,6 +130,19 @@ struct PublicAPITests {
         #expect(reference.with(handoff: nil).handoff == nil)
     }
 
+    @Test("参照ファイルの券を保存し、読み戻して開き直しを頼む（公開の面だけで）")
+    func reopenThroughThePublicSurface() async throws {
+        let stub = StackNestStubServer(pageCount: 1)
+        let file = try stub.reference().with(reopenTicketToken: stub.reopenTicketToken).encodedJSON()
+        let reference = try StackNestBookReference.parse(file)
+        let ticket = try #require(reference.reopenTicket)
+        let saved = try JSONEncoder().encode(ticket)
+        let restored = try JSONDecoder().decode(StackNestReopenTicket.self, from: saved)
+        let reopener = StackNestReopener(configuration: stub.reopenConfiguration())
+        #expect(try await reopener.reopen(restored) == .handedOver)
+        #expect(stub.reopenRequests.map(\.matchesTicket) == [true])
+    }
+
     @Test("ビューアの試験に置く自己点検（Info.plist の宣言）")
     func selfCheckOfTheDeclaration() {
         let info: [String: Any] = [StackNestViewerSupport.infoPlistKey: [StackNestViewerSupport.versionsKey: [1]]]

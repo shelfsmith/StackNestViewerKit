@@ -39,6 +39,7 @@
 
 - macOS 14・`swift-tools-version: 6.0`・Swift 6 の言語モード。Swift 6.1 でコンパイルできること（6.2 からの書き方を
   使わない）。パッケージに `defaultIsolation`・`NonisolatedNonsendingByDefault` を設定しない。
-- 依存パッケージを持たない（Foundation だけ）。
+- 依存パッケージを持たない（macOS 標準のフレームワークだけ）。AppKit を import するのは `StackNestLauncher.swift` だけ。
 - 公開 API の説明は日本語を先に英語を併記する。内部のコメントは日本語。
-- ロックを持ったまま、呼び出し側の閉包・継続・delegate を呼ばない。要求の組み立ては 1 本の道（`perform`）だけ。
+- ロックを持ったまま、呼び出し側の閉包・継続・delegate を呼ばない。本のセッションの中では、要求の組み立ては
+  1 本の道（`perform`）だけ。開き直しの要求は `StackNestReopener` の 1 本だけ。
