@@ -101,9 +101,9 @@ struct StackNestReopenTicketTests {
         expectOtherFieldsRead(ref, book: Self.localBook)
     }
 
-    @Test("book が 127.0.0.1 でない・ポートが書かれていないなら、正しい券でも付けない", arguments: [
+    @Test("book が http の 127.0.0.1 でない・ポートが書かれていないなら、正しい券でも付けない", arguments: [
         "http://192.168.0.2:50123/b", "http://localhost:50123/b", "http://[::1]:50123/b",
-        "http://127.0.0.1.example.com:50123/b", "http://127.0.0.1/b",
+        "http://127.0.0.1.example.com:50123/b", "http://127.0.0.1/b", "https://127.0.0.1:50123/b",
     ])
     func ticketNeedsLoopbackBookWithPort(book: String) throws {
         let parsed = try StackNestBookReference.parse(
@@ -111,6 +111,12 @@ struct StackNestReopenTicketTests {
         #expect(parsed.reopenTicket == nil)
         expectOtherFieldsRead(parsed, book: book)
         #expect(try makeReference(book: book).with(reopenTicketToken: "a.b").reopenTicket == nil)
+    }
+
+    @Test("book の scheme の大文字小文字は問わない")
+    func schemeIsCaseInsensitive() throws {
+        let ticket = try #require(try makeReference(book: "HTTP://127.0.0.1:50123/b").with(reopenTicketToken: "a.b").reopenTicket)
+        #expect(ticket == StackNestReopenTicket(token: "a.b", port: 50123))
     }
 
     private func expectOtherFieldsRead(_ ref: StackNestBookReference, book: String,

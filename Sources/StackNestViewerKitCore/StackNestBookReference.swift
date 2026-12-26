@@ -37,11 +37,11 @@ public struct StackNestBookReference: Sendable, Hashable, CustomStringConvertibl
     /// The group of books handed over together (`handoff`); nil for a single book, older StackNest versions and
     /// malformed values.
     public let handoff: StackNestHandoffGroup?
-    /// 開き直しの券（`reopenTicket`）。券の無い参照ファイル・形の外れた値・`bookURL` のホストが 127.0.0.1 でない
+    /// 開き直しの券（`reopenTicket`）。券の無い参照ファイル・形の外れた値・`bookURL` が `http` の 127.0.0.1 でない
     /// （またはポートの無い）ときは nil。
     ///
-    /// The reopen ticket (`reopenTicket`); nil when the file has none, when the value is malformed, and when the host
-    /// of `bookURL` isn't 127.0.0.1 (or it has no port).
+    /// The reopen ticket (`reopenTicket`); nil when the file has none, when the value is malformed, and when
+    /// `bookURL` isn't `http` on 127.0.0.1 (or it has no port).
     public let reopenTicket: StackNestReopenTicket?
 
     /// 作る側。読む側と同じ検査に通らない値は投げる（作った参照ファイルが必ず読めることを型で保証する）。
@@ -161,12 +161,12 @@ public struct StackNestBookReference: Sendable, Hashable, CustomStringConvertibl
     }
 
     /// 開き直しの券（`reopenTicket`）だけを差し替えた写し（作る側が、参照を作った後に券を付けるため。ほかの値は検査済みの
-    /// まま）。ポートは `bookURL` から取る。文字列の形が合わない・`bookURL` のホストが 127.0.0.1 でない（またはポートの無い）
+    /// まま）。ポートは `bookURL` から取る。文字列の形が合わない・`bookURL` が `http` の 127.0.0.1 でない（またはポートの無い）
     /// ときは、券なし（nil）になる。
     ///
     /// A copy with only `reopenTicket` replaced (for producers that attach the ticket after building the reference;
     /// the other values are already checked). The port comes from `bookURL`. The copy has no ticket (nil) when the
-    /// string is malformed or the host of `bookURL` isn't 127.0.0.1 (or it has no port).
+    /// string is malformed or `bookURL` isn't `http` on 127.0.0.1 (or it has no port).
     public func with(reopenTicketToken: String?) -> StackNestBookReference {
         StackNestBookReference(uncheckedVersion: version, title: title, bookURL: bookURL, token: token,
                                expiresAt: expiresAt, pageCount: pageCount, direction: direction,
