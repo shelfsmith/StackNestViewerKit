@@ -26,6 +26,8 @@ extension StackNestBookReference {
         let startPage: Int
         /// nil なら項目ごと書かない（1 冊だけの参照ファイルのバイト列は前と同じ）。
         let handoff: HandoffWire?
+        /// 券の文字列だけを書く（ポートは `book` から決まる）。nil なら項目ごと書かない。
+        let reopenTicket: String?
 
         struct HandoffWire: Encodable {
             let id: String
@@ -44,6 +46,7 @@ extension StackNestBookReference {
             direction = reference.direction?.rawValue
             startPage = reference.startPage
             handoff = reference.handoff.map { HandoffWire(id: $0.id, index: $0.index, count: $0.count) }
+            reopenTicket = reference.reopenTicket?.token
         }
     }
 }

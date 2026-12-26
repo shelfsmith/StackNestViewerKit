@@ -3,11 +3,12 @@ import Foundation
 /// 参照ファイルの中身。作る側（StackNest）と読む側（ビューア）が共有する唯一の定義。
 ///
 /// 鍵（`token`）はメモリの中だけで使う秘密。`Codable` にしないのは、鍵の入った値を JSON へ書き出す経路を
-/// 明示の `encodedJSON()` だけにするため。`description`・`debugDescription`・`dump` は鍵を `<redacted>` にする。
+/// 明示の `encodedJSON()` だけにするため。`description`・`debugDescription`・`dump` は鍵と開き直しの券を `<redacted>` にする。
 ///
 /// The contents of a reference file — the single definition shared by the producer (StackNest) and readers
 /// (viewers). The token is a secret kept in memory only. The type isn't `Codable`, so the only way to write the
-/// token as JSON is the explicit `encodedJSON()`. `description`, `debugDescription` and `dump` redact the token.
+/// token as JSON is the explicit `encodedJSON()`. `description`, `debugDescription` and `dump` redact the token
+/// and the reopen ticket.
 public struct StackNestBookReference: Sendable, Hashable, CustomStringConvertible, CustomDebugStringConvertible,
     CustomReflectable
 {
@@ -36,6 +37,12 @@ public struct StackNestBookReference: Sendable, Hashable, CustomStringConvertibl
     /// The group of books handed over together (`handoff`); nil for a single book, older StackNest versions and
     /// malformed values.
     public let handoff: StackNestHandoffGroup?
+    /// 開き直しの券（`reopenTicket`）。券の無い参照ファイル・形の外れた値・`bookURL` のホストが 127.0.0.1 でない
+    /// （またはポートの無い）ときは nil。
+    ///
+    /// The reopen ticket (`reopenTicket`); nil when the file has none, when the value is malformed, and when the host
+    /// of `bookURL` isn't 127.0.0.1 (or it has no port).
+    public let reopenTicket: StackNestReopenTicket?
 
     /// 作る側。読む側と同じ検査に通らない値は投げる（作った参照ファイルが必ず読めることを型で保証する）。
     ///
@@ -72,7 +79,8 @@ public struct StackNestBookReference: Sendable, Hashable, CustomStringConvertibl
 
     /// 検査を済ませた値から作る（`parse` と `init` の後段。試験は伏せ字の多重の守りを確かめるのに使う）。
     init(uncheckedVersion version: Int, title: String, bookURL: URL, token: String, expiresAt: Date,
-         pageCount: Int, direction: StackNestReadingDirection?, startPage: Int, handoff: StackNestHandoffGroup? = nil)
+         pageCount: Int, direction: StackNestReadingDirection?, startPage: Int, handoff: StackNestHandoffGroup? = nil,
+         reopenTicket: StackNestReopenTicket? = nil)
     {
         self.version = version
         self.title = title
@@ -83,6 +91,7 @@ public struct StackNestBookReference: Sendable, Hashable, CustomStringConvertibl
         self.direction = direction
         self.startPage = startPage
         self.handoff = handoff
+        self.reopenTicket = reopenTicket
     }
 
     /// 参照ファイルの JSON を読む。形式が違う・必須の項目が無い・値の形が違うものは `.invalidReference`、
@@ -119,7 +128,10 @@ public struct StackNestBookReference: Sendable, Hashable, CustomStringConvertibl
             uncheckedVersion: version, title: root["title"] as? String ?? "", bookURL: bookURL, token: token,
             expiresAt: expiresAt, pageCount: pageCount,
             direction: (root["direction"] as? String).map(StackNestReadingDirection.init(rawValue:)),
-            startPage: startPage, handoff: StackNestHandoffGroup.parse(root["handoff"]))
+            startPage: startPage, handoff: StackNestHandoffGroup.parse(root["handoff"]),
+            reopenTicket: (root["reopenTicket"] as? String).flatMap {
+                StackNestReopenTicket(token: $0, bookURL: bookURL)
+            })
     }
 
     /// ファイルから読む。上限（`StackNestFormat.maxFileBytes`）＋1 バイトまでしか読まない（大きさを先に調べると、
@@ -145,7 +157,23 @@ public struct StackNestBookReference: Sendable, Hashable, CustomStringConvertibl
     public func with(handoff: StackNestHandoffGroup?) -> StackNestBookReference {
         StackNestBookReference(uncheckedVersion: version, title: title, bookURL: bookURL, token: token,
                                expiresAt: expiresAt, pageCount: pageCount, direction: direction,
-                               startPage: startPage, handoff: handoff)
+                               startPage: startPage, handoff: handoff, reopenTicket: reopenTicket)
+    }
+
+    /// 開き直しの券（`reopenTicket`）だけを差し替えた写し（作る側が、参照を作った後に券を付けるため。ほかの値は検査済みの
+    /// まま）。ポートは `bookURL` から取る。文字列の形が合わない・`bookURL` のホストが 127.0.0.1 でない（またはポートの無い）
+    /// ときは、券なし（nil）になる。
+    ///
+    /// A copy with only `reopenTicket` replaced (for producers that attach the ticket after building the reference;
+    /// the other values are already checked). The port comes from `bookURL`. The copy has no ticket (nil) when the
+    /// string is malformed or the host of `bookURL` isn't 127.0.0.1 (or it has no port).
+    public func with(reopenTicketToken: String?) -> StackNestBookReference {
+        StackNestBookReference(uncheckedVersion: version, title: title, bookURL: bookURL, token: token,
+                               expiresAt: expiresAt, pageCount: pageCount, direction: direction,
+                               startPage: startPage, handoff: handoff,
+                               reopenTicket: reopenTicketToken.flatMap {
+                                   StackNestReopenTicket(token: $0, bookURL: bookURL)
+                               })
     }
 
     /// 期限を過ぎているか。期限の時刻ちょうどから切れている。 / Whether the token has expired (from `expiresAt` on).
@@ -200,26 +228,32 @@ public struct StackNestBookReference: Sendable, Hashable, CustomStringConvertibl
         }
     }
 
-    /// 鍵と基点の資格情報を伏せた説明。 / A description with the token and any base credentials redacted.
+    /// 鍵・開き直しの券・基点の資格情報を伏せた説明。
+    ///
+    /// A description with the token, the reopen ticket and any base credentials redacted.
     public var description: String {
         "StackNestBookReference(version: \(version), title: \(title), book: \(redactedBookURL.absoluteString), "
             + "token: <redacted>, expiresAt: \(expiresAt), pageCount: \(pageCount), "
             + "direction: \(direction?.rawValue ?? "nil"), startPage: \(startPage)"
-            + (handoff.map { ", handoff: \($0.id) \($0.index + 1)/\($0.count)" } ?? "") + ")"
+            + (handoff.map { ", handoff: \($0.id) \($0.index + 1)/\($0.count)" } ?? "")
+            + (reopenTicket == nil ? "" : ", reopenTicket: <redacted>") + ")"
     }
 
     /// `description` と同じ（伏せ字つき）。 / Same as `description` (redacted).
     public var debugDescription: String { description }
 
-    /// `dump` などの反映。鍵は `<redacted>`。 / The mirror used by `dump` and friends; the token is `<redacted>`.
+    /// `dump` などの反映。鍵と開き直しの券は `<redacted>`。
+    ///
+    /// The mirror used by `dump` and friends; the token and the reopen ticket are `<redacted>`.
     public var customMirror: Mirror {
-        // 組は有るときだけ出す（組の無い参照ファイルの dump は前の版と同じ）。
+        // 組と券は有るときだけ出す（どちらも無い参照ファイルの dump は前の版と同じ）。
         var children: [Mirror.Child] = [
             ("version", version), ("title", title), ("bookURL", redactedBookURL), ("token", "<redacted>"),
             ("expiresAt", expiresAt), ("pageCount", pageCount), ("direction", direction as Any),
             ("startPage", startPage),
         ]
         if let handoff { children.append(("handoff", handoff)) }
+        if reopenTicket != nil { children.append(("reopenTicket", "<redacted>")) }
         return Mirror(self, children: children, displayStyle: .struct)
     }
 
