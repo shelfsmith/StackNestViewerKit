@@ -14,10 +14,12 @@ public struct StackNestLauncher: Sendable {
     let launch: @Sendable () async throws -> Void
 
     /// 確かめと起動の処理を差し替える。`launch` が `StackNestReopenError` を投げると、そのまま `reopen` の失敗になる
-    /// （`CancellationError` もそのまま。ほかのエラーは `.unreachable`）。
+    /// （`CancellationError` もそのまま。ほかのエラーは `.unreachable`）。`reopen` は `launch` が戻るのを待たずに送り直しを
+    /// 続ける。`launch` の Task は、`reopen` が抜けるときに取り消される。
     ///
     /// Supplies custom check and launch steps. A `StackNestReopenError` thrown by `launch` becomes the failure of
-    /// `reopen` as is (so does `CancellationError`; any other error becomes `.unreachable`).
+    /// `reopen` as is (so does `CancellationError`; any other error becomes `.unreachable`). `reopen` keeps resending
+    /// without waiting for `launch` to return, and cancels the task running `launch` when it finishes.
     public init(isRunning: @escaping @Sendable () async -> Bool, launch: @escaping @Sendable () async throws -> Void) {
         self.isRunning = isRunning
         self.launch = launch

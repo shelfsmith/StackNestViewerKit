@@ -37,10 +37,11 @@ public final class StackNestReopener: Sendable {
         /// Per-request idle timeout. A request that timed out isn't resent, because StackNest may have received it.
         public var requestTimeout: Duration = .seconds(20)
         /// StackNest を起動したとき、または StackNest が起動の途中だと答えたときに、送り直しを続ける上限。`reopen(_:)` を
-        /// 呼んだ時刻から数え、要求にかかった時間も含む。上限の前に出した要求の答えは、上限を過ぎても待つ。
+        /// 呼んだ時刻から数え、要求にかかった時間も含む。起動の処理が戻らなくても、この上限で諦める。上限の前に出した要求の答えは、上限を過ぎても待つ。
         ///
         /// How long to keep resending after launching StackNest, or once StackNest answers that it is starting. It is
-        /// counted from the call to `reopen(_:)` and includes the time requests take. The answer to a request sent
+        /// counted from the call to `reopen(_:)` and includes the time requests take. It applies even if the launch step
+        /// hasn't returned. The answer to a request sent
         /// before the limit is still awaited after it.
         public var launchLimit: Duration = .seconds(30)
         /// StackNest が動いているのに接続できないときに、送り直しを続ける上限（数え方は `launchLimit` と同じ）。
@@ -101,13 +102,13 @@ public final class StackNestReopener: Sendable {
 
     /// 本を渡し直すよう StackNest に頼む。失敗は `StackNestReopenError`、取り消しは `CancellationError`。
     ///
-    /// 取り消すと、待ちと送り直しをやめる。すでに StackNest に届いた頼みは止まらないので、取り消した後や時間切れの後に
+    /// 取り消すと、起動の処理が戻っていなくても、待ちと送り直しをやめてすぐ戻る。すでに StackNest に届いた頼みは止まらないので、取り消した後や時間切れの後に
     /// 本が届くことがある（いつもの「開く」として扱ってよい）。
     ///
     /// Asks StackNest to hand the book over again. Throws `StackNestReopenError` on failure and `CancellationError` when
     /// cancelled.
     ///
-    /// Cancelling stops the waiting and resending. A request that already reached StackNest isn't stopped, so the book
+    /// Cancelling stops the waiting and resending and returns at once, even if the launch step hasn't returned. A request that already reached StackNest isn't stopped, so the book
     /// can still arrive after a cancellation or timeout (treat it as an ordinary open).
     public func reopen(_ ticket: StackNestReopenTicket) async throws -> StackNestReopenOutcome {
         guard let request = makeRequest(for: ticket) else { throw StackNestReopenError(.handoffFailed) }
@@ -115,6 +116,9 @@ public final class StackNestReopener: Sendable {
         var limit = configuration.runningLimit
         var hasSeenStarting = false
         var hasCheckedRunning = false
+        var launch: LaunchAttempt?
+        // 抜けた後の起動の結果は、もう誰も使わない。
+        defer { launch?.cancel() }
         while true {
             try Task.checkCancellation()
             let delay: Duration
@@ -135,7 +139,7 @@ public final class StackNestReopener: Sendable {
                     hasCheckedRunning = true
                     if await !configuration.launcher.isRunning() {
                         try Task.checkCancellation()
-                        try await launch()
+                        launch = LaunchAttempt(configuration.launcher)
                         limit = configuration.launchLimit
                     }
                 }
@@ -143,23 +147,14 @@ public final class StackNestReopener: Sendable {
                 giveUp = StackNestReopenError(.unreachable)
             }
             try Task.checkCancellation()
+            // 起動に失敗していたら、上限を待たずに返す。起動の途中だと答えた後は、StackNest が動いているので見ない。
+            if !hasSeenStarting, let failure = launch?.failure { throw failure }
             let remaining = limit - start.duration(to: configuration.now())
             guard remaining > .zero else { throw giveUp }
             try await configuration.sleep(min(delay, remaining))
             try Task.checkCancellation()
+            if !hasSeenStarting, let failure = launch?.failure { throw failure }
             guard start.duration(to: configuration.now()) <= limit else { throw giveUp }
-        }
-    }
-
-    private func launch() async throws {
-        do {
-            try await configuration.launcher.launch()
-        } catch let error as StackNestReopenError {
-            throw error
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            throw StackNestReopenError(.unreachable)
         }
     }
 
@@ -260,6 +255,37 @@ public final class StackNestReopener: Sendable {
     }
 
     var urlSessionConfigurationForTesting: URLSessionConfiguration { urlSession.configuration }
+}
+
+/// 1 回の起動。別の Task で走らせ、戻るのを待たない（macOS の確認画面が出ると長く戻らないことがあり、待つと
+/// 取り消しと上限が効かなくなる）。失敗だけを覚えておき、`reopen` が送り直しの合間に見る。
+private final class LaunchAttempt: Sendable {
+    private let result = FailureBox()
+    private let task: Task<Void, Never>
+
+    init(_ launcher: StackNestLauncher) {
+        task = Task { [result] in
+            do {
+                try await launcher.launch()
+            } catch {
+                result.set(error is StackNestReopenError || error is CancellationError
+                           ? error : StackNestReopenError(.unreachable))
+            }
+        }
+    }
+
+    /// 起動が失敗で終わっていれば、`reopen` が投げるエラー。
+    var failure: (any Error)? { result.value }
+
+    func cancel() { task.cancel() }
+
+    private final class FailureBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var error: (any Error)?
+
+        var value: (any Error)? { lock.withLock { error } }
+        func set(_ error: any Error) { lock.withLock { self.error = error } }
+    }
 }
 
 /// 要求を始めるのと取り消すのの、どちらが先かを決める。始める前に取り消されたら始めない。

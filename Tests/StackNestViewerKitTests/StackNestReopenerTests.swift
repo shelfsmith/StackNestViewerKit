@@ -110,7 +110,7 @@ struct StackNestReopenerTests {
     func launchesOnceWhenNotRunning() async throws {
         let bench = Bench([.refused, .refused, .refused, .json(200, #"{"result":"handedOver"}"#)], isRunning: false)
         #expect(try await bench.reopen() == .handedOver)
-        #expect(bench.launcher.launches == 1)
+        #expect(await waitUntil { bench.launcher.launches == 1 })
         #expect(bench.launcher.checks == 1)
         #expect(bench.clock.sleeps == Array(repeating: .milliseconds(500), count: 3))
         #expect(bench.stub.reopenRequests.count == 4)
@@ -128,7 +128,7 @@ struct StackNestReopenerTests {
     func givesUpAfterLaunchLimit() async {
         let bench = Bench([.refused], isRunning: false)
         await bench.expectFailure(.unreachable, requests: 61)
-        #expect(bench.launcher.launches == 1)
+        #expect(await waitUntil { bench.launcher.launches == 1 })
         #expect(bench.clock.total == .seconds(30))
     }
 
@@ -156,11 +156,47 @@ struct StackNestReopenerTests {
         #expect(bench.clock.sleeps == [.milliseconds(500), .milliseconds(500)])
     }
 
-    @Test("起動にかかった時間も上限に数える")
-    func limitCountsLaunchTime() async {
-        let clock = FakeClock()
-        let bench = Bench([.refused], isRunning: false, clock: clock, onLaunch: { clock.advance(by: .seconds(31)) })
-        await bench.expectFailure(.unreachable, requests: 1)
+    @Test("起動の処理が戻らなくても、30 秒で諦める。後から戻っても何も送らない")
+    func hangingLaunchStillGivesUp() async {
+        let hang = HangingLaunch()
+        let bench = Bench([.refused], isRunning: false, onLaunch: { await hang.run() })
+        await bench.expectFailure(.unreachable, requests: 61)
+        #expect(bench.clock.total == .seconds(30))
+        #expect(await waitUntil { hang.isWaiting })
+        hang.release()
+        #expect(await waitUntil { bench.launcher.finished == 1 })
+        #expect(bench.launcher.launches == 1)
+        #expect(bench.stub.reopenRequests.count == 61)
+    }
+
+    @Test("起動の処理が戻らなくても、口が立てば渡し直せる")
+    func hangingLaunchDoesNotBlockSuccess() async throws {
+        let hang = HangingLaunch()
+        let bench = Bench([.refused, .refused, .json(200, #"{"result":"handedOver"}"#)], isRunning: false,
+                          onLaunch: { await hang.run() })
+        #expect(try await bench.reopen() == .handedOver)
+        #expect(bench.stub.reopenRequests.count == 3)
+        #expect(await waitUntil { hang.isWaiting })
+        #expect(bench.launcher.finished == 0)
+        hang.release()
+    }
+
+    @Test("起動に失敗しても、StackNest が起動の途中だと答えたら待つ")
+    func startingReplyOutweighsLaunchFailure() async throws {
+        let hang = HangingLaunch()
+        let bench = Bench([.refused, .starting("1"), .json(200, #"{"result":"handedOver"}"#)], isRunning: false, onLaunch: {
+            await hang.run()
+            throw CocoaError(.fileNoSuchFile)
+        }, adjust: {
+            // 起動の失敗は、起動の途中だという答えの後の待ちの間に起こす（記録されるまで少し待つ）。
+            $0.sleep = { duration in
+                guard duration == .seconds(1) else { return }
+                _ = await waitUntil { hang.isWaiting }
+                hang.release()
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        })
+        #expect(try await bench.reopen() == .handedOver)
     }
 
     @Test("起動の途中が終わらなければ 30 秒で startupTimedOut")
@@ -195,16 +231,27 @@ struct StackNestReopenerTests {
         #expect(bench.clock.sleeps == [.seconds(5), .seconds(5), .seconds(2)])
     }
 
-    @Test("アプリが無ければ notInstalled")
-    func notInstalledIsReported() async {
-        let bench = Bench([.refused], isRunning: false, onLaunch: { throw StackNestReopenError(.notInstalled) })
-        await bench.expectFailure(.notInstalled, requests: 1)
+    @Test("起動の失敗は、上限を待たずに返る（アプリが無ければ notInstalled、ほかは unreachable）", arguments: [
+        (StackNestReopenError(.notInstalled) as any Error, StackNestReopenError.Code.notInstalled),
+        (CocoaError(.fileNoSuchFile) as any Error, .unreachable),
+    ])
+    func launchFailureIsReported(thrown: any Error, code: StackNestReopenError.Code) async {
+        let bench = Bench([.refused], isRunning: false, onLaunch: { throw thrown }, adjust: shortRealWaits)
+        await #expect(throws: StackNestReopenError(code)) { try await bench.reopen() }
+        #expect(bench.launcher.launches == 1)
     }
 
-    @Test("起動のそのほかの失敗は unreachable")
-    func otherLaunchFailureIsUnreachable() async {
-        let bench = Bench([.refused], isRunning: false, onLaunch: { throw CocoaError(.fileNoSuchFile) })
-        await bench.expectFailure(.unreachable, requests: 1)
+    @Test("起動の処理が投げた CancellationError は、そのまま返る")
+    func launchCancellationIsPassedThrough() async {
+        let bench = Bench([.refused], isRunning: false, onLaunch: { throw CancellationError() }, adjust: shortRealWaits)
+        await #expect(throws: CancellationError.self) { try await bench.reopen() }
+    }
+
+    /// 起動は並行に走るので、その失敗が届くまでの実時間を少し与える。失敗が返らなければ、
+    /// 実時間の上限で `.unreachable` になる。
+    private func shortRealWaits(_ configuration: inout StackNestReopener.Configuration) {
+        configuration.sleep = { _ in try await Task.sleep(for: .milliseconds(5)) }
+        configuration.now = { ContinuousClock.now }
     }
 
     @Test("届いたかもしれない失敗は送り直さない（頼みを二重にしない）",
@@ -230,6 +277,26 @@ struct StackNestReopenerTests {
         #expect(await waitUntil { sleeping.value == 1 })
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(bench.stub.reopenRequests.count == 1)
+    }
+
+    @Test("起動の処理が戻らない間も、取り消せばすぐ戻り、その後は送らない")
+    func cancellationDoesNotWaitForTheLaunch() async throws {
+        let hang = HangingLaunch()
+        let sleeping = Counter()
+        let bench = Bench([.refused], isRunning: false, onLaunch: { await hang.run() }, adjust: {
+            $0.sleep = { _ in
+                sleeping.increment()
+                try await Task.sleep(for: .seconds(60))
+            }
+        })
+        let task = Task { try await bench.reopen() }
+        #expect(await waitUntil { hang.isWaiting && sleeping.value == 1 })
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(bench.launcher.finished == 0, "起動が戻る前に抜けている")
+        hang.release()
+        #expect(await waitUntil { bench.launcher.finished == 1 })
         #expect(bench.stub.reopenRequests.count == 1)
     }
 
@@ -361,7 +428,7 @@ private struct Bench: Sendable {
     let reopener: StackNestReopener
 
     init(_ responses: [StackNestStubServer.Response], isRunning: Bool = true, secondsPerRequest: Int = 0,
-         clock: FakeClock = FakeClock(), onLaunch: @escaping @Sendable () throws -> Void = {},
+         clock: FakeClock = FakeClock(), onLaunch: @escaping @Sendable () async throws -> Void = {},
          adjust: (inout StackNestReopener.Configuration) -> Void = { _ in })
     {
         let launcher = FakeLauncher()
@@ -376,7 +443,8 @@ private struct Bench: Sendable {
             },
             launch: {
                 launcher.noteLaunch()
-                try onLaunch()
+                defer { launcher.noteFinish() }
+                try await onLaunch()
             })
         configuration.sleep = { clock.sleep($0) }
         configuration.now = { [stub] in clock.now + .seconds(secondsPerRequest * stub.reopenRequests.count) }
@@ -422,11 +490,35 @@ private final class FakeClock: @unchecked Sendable {
 private final class FakeLauncher: Sendable {
     private let checkCounter = Counter()
     private let launchCounter = Counter()
+    private let finishCounter = Counter()
 
     var checks: Int { checkCounter.value }
     var launches: Int { launchCounter.value }
+    /// 起動の処理が戻った（投げた）回数。
+    var finished: Int { finishCounter.value }
+    func noteFinish() { finishCounter.increment() }
     func noteCheck() { checkCounter.increment() }
     func noteLaunch() { launchCounter.increment() }
+}
+
+/// `release()` を呼ぶまで戻らない起動の処理（取り消しにも応じない）。
+private final class HangingLaunch: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    var isWaiting: Bool { lock.withLock { continuation != nil } }
+
+    func run() async {
+        await withCheckedContinuation { waiting in lock.withLock { continuation = waiting } }
+    }
+
+    func release() {
+        let waiting = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+            defer { continuation = nil }
+            return continuation
+        }
+        waiting?.resume()
+    }
 }
 
 private final class Counter: @unchecked Sendable {
