@@ -37,12 +37,12 @@ public final class StackNestReopener: Sendable {
         /// Per-request idle timeout. A request that timed out isn't resent, because StackNest may have received it.
         public var requestTimeout: Duration = .seconds(20)
         /// StackNest を起動したとき、または StackNest が起動の途中だと答えたときに、送り直しを続ける上限。`reopen(_:)` を
-        /// 呼んだ時刻から数え、要求にかかった時間も含む。起動の処理が戻らなくても、この上限で諦める。上限の前に出した要求の答えは、上限を過ぎても待つ。
+        /// 呼んだ時刻から数え、要求にかかった時間も含む。起動の処理が戻らなくても、この上限で諦める。
+        /// 上限の前に出した要求の答えは、上限を過ぎても待つ。
         ///
         /// How long to keep resending after launching StackNest, or once StackNest answers that it is starting. It is
-        /// counted from the call to `reopen(_:)` and includes the time requests take. It applies even if the launch step
-        /// hasn't returned. The answer to a request sent
-        /// before the limit is still awaited after it.
+        /// counted from the call to `reopen(_:)` and includes the time requests take. It applies even if the launch
+        /// step hasn't returned. The answer to a request sent before the limit is still awaited after it.
         public var launchLimit: Duration = .seconds(30)
         /// StackNest が動いているのに接続できないときに、送り直しを続ける上限（数え方は `launchLimit` と同じ）。
         ///
@@ -102,14 +102,15 @@ public final class StackNestReopener: Sendable {
 
     /// 本を渡し直すよう StackNest に頼む。失敗は `StackNestReopenError`、取り消しは `CancellationError`。
     ///
-    /// 取り消すと、起動の処理が戻っていなくても、待ちと送り直しをやめてすぐ戻る。すでに StackNest に届いた頼みは止まらないので、取り消した後や時間切れの後に
-    /// 本が届くことがある（いつもの「開く」として扱ってよい）。
+    /// 取り消すと、起動の処理が戻っていなくても、待ちと送り直しをやめてすぐ戻る。すでに StackNest に
+    /// 届いた頼みは止まらないので、取り消した後や時間切れの後に本が届くことがある（いつもの「開く」として扱ってよい）。
     ///
     /// Asks StackNest to hand the book over again. Throws `StackNestReopenError` on failure and `CancellationError` when
     /// cancelled.
     ///
-    /// Cancelling stops the waiting and resending and returns at once, even if the launch step hasn't returned. A request that already reached StackNest isn't stopped, so the book
-    /// can still arrive after a cancellation or timeout (treat it as an ordinary open).
+    /// Cancelling stops the waiting and resending and returns at once, even if the launch step hasn't
+    /// returned. A request that already reached StackNest isn't stopped, so the book can still arrive after a
+    /// cancellation or timeout (treat it as an ordinary open).
     public func reopen(_ ticket: StackNestReopenTicket) async throws -> StackNestReopenOutcome {
         guard let request = makeRequest(for: ticket) else { throw StackNestReopenError(.handoffFailed) }
         let start = configuration.now()

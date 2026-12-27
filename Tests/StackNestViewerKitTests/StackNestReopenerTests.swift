@@ -184,19 +184,24 @@ struct StackNestReopenerTests {
     @Test("起動に失敗しても、StackNest が起動の途中だと答えたら待つ")
     func startingReplyOutweighsLaunchFailure() async throws {
         let hang = HangingLaunch()
+        let failed = Counter()
         let bench = Bench([.refused, .starting("1"), .json(200, #"{"result":"handedOver"}"#)], isRunning: false, onLaunch: {
             await hang.run()
+            failed.increment()
             throw CocoaError(.fileNoSuchFile)
         }, adjust: {
-            // 起動の失敗は、起動の途中だという答えの後の待ちの間に起こす（記録されるまで少し待つ）。
+            // 起動の失敗は、起動の途中だという答えの後の待ちの間に起こす。投げる所まで来たのを待ち、
+            // 記録される分の時間も置いてから抜ける。
             $0.sleep = { duration in
                 guard duration == .seconds(1) else { return }
                 _ = await waitUntil { hang.isWaiting }
                 hang.release()
+                _ = await waitUntil { failed.value == 1 }
                 try await Task.sleep(for: .milliseconds(20))
             }
         })
         #expect(try await bench.reopen() == .handedOver)
+        #expect(failed.value == 1)
     }
 
     @Test("起動の途中が終わらなければ 30 秒で startupTimedOut")
@@ -237,7 +242,10 @@ struct StackNestReopenerTests {
     ])
     func launchFailureIsReported(thrown: any Error, code: StackNestReopenError.Code) async {
         let bench = Bench([.refused], isRunning: false, onLaunch: { throw thrown }, adjust: shortRealWaits)
+        let start = ContinuousClock.now
         await #expect(throws: StackNestReopenError(code)) { try await bench.reopen() }
+        // `.unreachable` は 30 秒の上限でも返るので、上限より前に返ったことも見る。
+        #expect(start.duration(to: .now) < .seconds(15))
         #expect(bench.launcher.launches == 1)
     }
 
@@ -252,6 +260,28 @@ struct StackNestReopenerTests {
     private func shortRealWaits(_ configuration: inout StackNestReopener.Configuration) {
         configuration.sleep = { _ in try await Task.sleep(for: .milliseconds(5)) }
         configuration.now = { ContinuousClock.now }
+    }
+
+    /// 正しい id の偽のアプリでは試さない（同じ id の本物が起動しうる）。
+    @Test("場所を決めた起動は、そこに StackNest が無ければ何も起動せず notInstalled",
+          arguments: ["otherIdentifier", "noInfoPlist", "missing"])
+    func applicationAtRefusesOtherApps(variant: String) async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("kit-launcher-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let app = folder.appendingPathComponent("Fake.app")
+        if variant != "missing" {
+            let contents = app.appendingPathComponent("Contents")
+            try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+            if variant == "otherIdentifier" {
+                let info = ["CFBundleIdentifier": "com.example.other", "CFBundlePackageType": "APPL"]
+                try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+                    .write(to: contents.appendingPathComponent("Info.plist"))
+                #expect(Bundle(url: app)?.bundleIdentifier == "com.example.other")
+            }
+        }
+        let launcher = StackNestLauncher.application(at: app)
+        #expect(await !launcher.isRunning())
+        await #expect(throws: StackNestReopenError(.notInstalled)) { try await launcher.launch() }
     }
 
     @Test("届いたかもしれない失敗は送り直さない（頼みを二重にしない）",

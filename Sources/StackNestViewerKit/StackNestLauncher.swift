@@ -16,10 +16,13 @@ public struct StackNestLauncher: Sendable {
     /// 確かめと起動の処理を差し替える。`launch` が `StackNestReopenError` を投げると、そのまま `reopen` の失敗になる
     /// （`CancellationError` もそのまま。ほかのエラーは `.unreachable`）。`reopen` は `launch` が戻るのを待たずに送り直しを
     /// 続ける。`launch` の Task は、`reopen` が抜けるときに取り消される。
+    /// `isRunning` はすぐ戻ること。戻るまでは取り消しも上限も効かないので、起動の完了などの待ちには使わない。
     ///
     /// Supplies custom check and launch steps. A `StackNestReopenError` thrown by `launch` becomes the failure of
     /// `reopen` as is (so does `CancellationError`; any other error becomes `.unreachable`). `reopen` keeps resending
     /// without waiting for `launch` to return, and cancels the task running `launch` when it finishes.
+    /// `isRunning` must return promptly: cancellation and the limits don't apply until it does, so don't use it to wait
+    /// for anything, such as the end of a launch.
     public init(isRunning: @escaping @Sendable () async -> Bool, launch: @escaping @Sendable () async throws -> Void) {
         self.isRunning = isRunning
         self.launch = launch
@@ -40,23 +43,25 @@ public struct StackNestLauncher: Sendable {
             try await open(url)
         })
 
-    /// 場所を決めた StackNest を、前面に出さずに起動する（開発中の版を試すときなど）。その場所にアプリが無ければ
-    /// `.notInstalled`。動いているかも、その場所のアプリだけを見る。`url` には、利用者やほかのアプリから渡された値を使わない。
+    /// 場所を決めた StackNest を、前面に出さずに起動する（開発中の版を試すときなど）。その場所に StackNest
+    /// （bundle id が `app.shelfsmith.stacknest` のアプリ）が無ければ、何も起動せずに `.notInstalled`。動いているかも、その
+    /// 場所のアプリだけを見る。`url` には、利用者やほかのアプリから渡された値を使わない。
     ///
     /// Launches the StackNest at a given location without bringing it to the front, for trying a development build for
-    /// example. Fails with `.notInstalled` when there is no app there. Only the app at that location counts as running.
-    /// Don't pass a `url` that came from the user or another app.
+    /// example. Fails with `.notInstalled`, launching nothing, unless StackNest (an app whose bundle ID is
+    /// `app.shelfsmith.stacknest`) is there. Only the app at that location counts as running. Don't pass a `url` that
+    /// came from the user or another app.
     public static func application(at url: URL) -> StackNestLauncher {
         StackNestLauncher(
             isRunning: {
-                guard let identifier = Bundle(url: url)?.bundleIdentifier else { return false }
                 let location = url.resolvingSymlinksInPath().path
-                return NSRunningApplication.runningApplications(withBundleIdentifier: identifier).contains {
+                return NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).contains {
                     !$0.isTerminated && $0.bundleURL?.resolvingSymlinksInPath().path == location
                 }
             },
             launch: {
-                guard Bundle(url: url)?.bundleIdentifier != nil else { throw StackNestReopenError(.notInstalled) }
+                // どのアプリを起動するかを、渡された場所だけで決めさせない。
+                guard Bundle(url: url)?.bundleIdentifier == bundleIdentifier else { throw StackNestReopenError(.notInstalled) }
                 try await open(url)
             })
     }
