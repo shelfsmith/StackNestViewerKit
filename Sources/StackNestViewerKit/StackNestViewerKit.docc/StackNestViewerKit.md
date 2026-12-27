@@ -27,6 +27,7 @@ the reading position back with ``StackNestProgressReporter``. Viewers with a syn
 - <doc:ReadingPages>
 - <doc:BlockingReaders>
 - <doc:WritingProgress>
+- <doc:ReopeningBooks>
 - <doc:ErrorsAndLocalization>
 - <doc:Security>
 - <doc:FormatVersions>
@@ -44,3 +45,10 @@ the reading position back with ``StackNestProgressReporter``. Viewers with a syn
 
 - ``StackNestProgressReporter``
 - ``StackNestProgressRegistry``
+
+### 本の開き直し / Reopening Books
+
+- ``StackNestReopener``
+- ``StackNestReopenOutcome``
+- ``StackNestReopenError``
+- ``StackNestLauncher``

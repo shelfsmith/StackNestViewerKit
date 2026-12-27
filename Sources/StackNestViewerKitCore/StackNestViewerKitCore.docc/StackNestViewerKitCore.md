@@ -18,6 +18,7 @@ through `StackNestViewerKit`.
 - ``StackNestBookReference``
 - ``StackNestBookManifest``
 - ``StackNestHandoffGroup``
+- ``StackNestReopenTicket``
 - ``StackNestReadingDirection``
 - ``StackNestFormat``
 

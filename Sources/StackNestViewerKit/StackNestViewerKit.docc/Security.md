@@ -14,6 +14,29 @@ The token is a secret for one book, valid for at most 30 days (for relayed remot
 `Codable` and redacts the token in descriptions and dumps. Hosts shouldn't store it either (not in history, collections, exports or logs). Use the reference file's
 path to identify the book (the `book` URL can change each time the book is opened).
 
+## 開き直しの券 / The Reopen Ticket
+
+``StackNestReopenTicket`` は鍵と違い、履歴などと一緒に保存してよい。ただし秘密で、期限も無い。`description`・`dump` では
+`<redacted>` になるが、`Codable` の書き出しにはそのまま入る。ほかのアプリやユーザーから読めない場所に保存し、共有・
+書き出し・ログに入れない。
+
+- 券でできるのは、StackNest に「その本を、StackNest で設定してある外部ビューアへ渡し直す」よう頼むことだけ。本は読めない。
+- 部品は券を `http://127.0.0.1:<券のポート>` にだけ送り、リダイレクトに付いて行かず、プロキシも使わない。それでも、StackNest が
+  終了している間に同じポートで待ち受ける別のアプリには、券を読まれうる。
+- 利用者は StackNest の設定で、それまでの券を無効にできる。
+
+Unlike the token, a ``StackNestReopenTicket`` may be saved, with the viewer's history for example. It is still a
+secret, and it has no expiry. Descriptions and dumps redact it, but `Codable` output contains it as is. Save it where
+other apps and users can't read it, and keep it out of anything shared, exported or logged.
+
+- All a ticket can do is ask StackNest to hand that book over again to the external viewer set in StackNest. It can't
+  read the book.
+- The kit sends the ticket only to `http://127.0.0.1:<the ticket's port>` and never uses redirects or proxies. Even so,
+  while StackNest isn't running, another app listening on the same port can read the ticket.
+- The user can invalidate earlier tickets in StackNest's settings.
+
+使い方は <doc:ReopeningBooks>。 / See <doc:ReopeningBooks> for how to use it.
+
 ## つなぐ宛先 / Hosts
 
 ``StackNestBookSession/Configuration-swift.struct/allowedHosts`` の既定は ``StackNestHostPolicy/loopbackOnly``

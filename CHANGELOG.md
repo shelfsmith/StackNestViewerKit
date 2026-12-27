@@ -9,6 +9,24 @@ Release notes.
 
 ## [Unreleased]
 
+### 追加 / Added
+
+- 本の開き直し。ビューアの履歴などから、StackNest が前に渡した本を、参照ファイルの期限が切れた後でも開き直せる。`StackNestReopener.reopen(_:)` に保存しておいた券を渡すと、StackNest が新しい参照ファイルで本を渡し直す（本はいつもの「開く」として届く）。StackNest が動いていなければ起動し、つながるまで待って送り直す。結果は `StackNestReopenOutcome`（`handedOver`・`preparing`）、失敗は英日の文言を持つ `StackNestReopenError`。対応した版の StackNest で、外部ビューアからの開き直しを許可したときに使える。ビューアの履歴からの開き直しは qoo-oji さんの発案。
+  Reopening books. A viewer can reopen a book StackNest handed over earlier, from its history for example, even after the reference file has expired. Pass a saved ticket to `StackNestReopener.reopen(_:)` and StackNest hands the book over again with a new reference file (it arrives as an ordinary open). If StackNest isn't running, the kit launches it, then waits and resends until it can connect. The result is a `StackNestReopenOutcome` (`handedOver` or `preparing`), and failures are a `StackNestReopenError` with English and Japanese messages. It needs a version of StackNest that supports reopening, with reopening allowed for external viewers. Reopening from a viewer's history was qoo-oji's idea.
+- `StackNestBookReference.reopenTicket` と `StackNestReopenTicket`。参照ファイルの任意の項目 `reopenTicket` を読む。券は `Codable` で、本の記録と一緒に保存できる（秘密なので、`description`・`dump` では伏せる）。券が無い・形が外れる・`book` が `http` の `127.0.0.1` でポートを明示した URL でないときは nil（参照ファイルは断らない）。作る側は `with(reopenTicketToken:)` で付ける。`StackNestBookReference` の `==`・`hash(into:)` は券も比べる。券の無い参照ファイルのバイト列は前と同じ。
+  `StackNestBookReference.reopenTicket` and `StackNestReopenTicket`, which read the optional `reopenTicket` key of a reference file. The ticket is `Codable` and can be saved with the viewer's record of the book (it is a secret, so `description` and `dump` redact it). nil when absent or malformed, or when `book` isn't an `http` URL on `127.0.0.1` with an explicit port (the file is still accepted). Producers attach it with `with(reopenTicketToken:)`. `StackNestBookReference`'s `==` and `hash(into:)` include the ticket. Files without a ticket encode to the same bytes as before.
+- `StackNestLauncher`。`StackNestReopener` が StackNest を起動する処理で、`StackNestReopener.Configuration.launcher` で差し替えられる。`application(at:)` は決めた場所の StackNest を起動する（開発中の版を試すときなど）。
+  `StackNestLauncher`, the step `StackNestReopener` uses to launch StackNest, replaceable through `StackNestReopener.Configuration.launcher`. `application(at:)` launches the StackNest at a given location (to try a development build, for example).
+- 見立ての `StackNestStubServer` が開き直しの頼みに答える（`reopenConfiguration()`・`reopenTicketToken`・`onReopen(_:)`・`reopenRequests`）。実物の StackNest を起動せずに試せる。
+  The stub `StackNestStubServer` answers reopen requests (`reopenConfiguration()`, `reopenTicketToken`, `onReopen(_:)` and `reopenRequests`), so they can be tested without launching the real StackNest.
+- 形式の文書に `reopenTicket` と `POST /api/v1/viewer/reopen` を、DocC に手引き「本の開き直し」を足した。
+  Added `reopenTicket` and `POST /api/v1/viewer/reopen` to the format document, and the guide "Reopening Books" to the DocC documentation.
+
+### 変更 / Changed
+
+- `StackNestViewerKit` が AppKit を使うようになった（StackNest が動いているかの確かめと起動のため）。依存パッケージは増えない。`StackNestViewerKitCore` はこれまでどおり AppKit を使わない。
+  `StackNestViewerKit` now uses AppKit, to check whether StackNest is running and to launch it. No package dependencies were added. `StackNestViewerKitCore` still doesn't use AppKit.
+
 ## [0.3.0] - 2026-12-02
 
 ### 追加 / Added

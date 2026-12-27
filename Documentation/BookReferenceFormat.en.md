@@ -69,9 +69,10 @@ To accept the reference file as a document, import this type with `UTImportedTyp
 | `direction` | `"rtl"` / `"ltr"` | Reading direction when the book was opened (`manifest` is authoritative) |
 | `startPage` | integer (0-based) | Reading position when the book was opened. Open here, after clamping it into `0`…`pageCount - 1` of the `manifest` you read (the book may have shrunk; Swift viewers use `clampedStartPage`) |
 | `handoff` | object (optional) | The group of books handed over together (`{"id": …, "index": …, "count": …}`). Present only when several books are handed over at once. See [Books handed over together](#books-handed-over-together-handoff) |
+| `reopenTicket` | string (optional) | A ticket (a secret) for having the book handed over again later. Only for books on 127.0.0.1. See [Reopen ticket](#reopen-ticket-reopenticket) |
 
 - Ignore keys you don't know, so that later versions that add keys still open.
-- `title` and `direction` may be absent, and the file still opens. A missing `title`, or one that isn't a string, is treated as an empty title; a missing `direction`, or a value other than `"rtl"` or `"ltr"`, means the file's direction isn't used (after opening, follow `direction` from `manifest`). `handoff` may be absent too; one that doesn't follow the rules below is treated as absent and the file opens as a single book. A file that lacks any other key (`format`, `version`, `book`, `token`, `expiresAt`, `pageCount`, `startPage`), or has one of the wrong type, is refused.
+- `title` and `direction` may be absent, and the file still opens. A missing `title`, or one that isn't a string, is treated as an empty title; a missing `direction`, or a value other than `"rtl"` or `"ltr"`, means the file's direction isn't used (after opening, follow `direction` from `manifest`). `handoff` may be absent too; one that doesn't follow the rules below is treated as absent and the file opens as a single book. `reopenTicket` may be absent as well, and a malformed one is treated as absent. A file that lacks any other key (`format`, `version`, `book`, `token`, `expiresAt`, `pageCount`, `startPage`), or has one of the wrong type, is refused.
 - "Integer" for `version`, `pageCount` and `startPage` (and `handoff`'s `index` and `count`) means a JSON number that isn't a boolean, has no fractional part (`5.0` is read as `5`; `5.5` is not an integer) and has an absolute value below 10^15.
 - A reader **refuses** these files (tell the reader to open the book from StackNest again):
   - can't be read (can't be opened or read), is larger than 1 MiB (1,048,576 bytes), or isn't readable as a JSON object
@@ -169,6 +170,68 @@ When the reader selects several books in StackNest and opens them in an external
 - A `handoff` that doesn't follow the rules above (the characters or length of `id`, the range or type of `index` and `count`) is treated as absent: the file isn't refused and opens as a single book. StackNestViewerKit gives `nil`.
 - Older viewers that don't know `handoff` skip it as an unknown key and keep opening each file as a single book.
 
+## Reopen ticket (reopenTicket)
+
+A ticket for opening a book StackNest handed over earlier once more, from the viewer's history for example. The reference file's token expires after 30 days; the ticket has no expiry. When the viewer sends the ticket to StackNest, StackNest hands the book over again with a new reference file. This needs a version of StackNest that supports it.
+
+```json
+"reopenTicket": "<reopen ticket>"
+```
+
+- StackNest adds a ticket only when its settings allow external viewers to reopen books (off by default), the book is in a library on this Mac, and the app it goes to has a bundle ID. Remote books never get one.
+- It uses only ASCII letters, digits, `-`, `_` and `.`, 1 to 2048 characters. Don't interpret its contents.
+- A reader accepts a ticket only when `book` is `http`, its host is `127.0.0.1` and its port is explicit. A ticket that doesn't meet these conditions, or breaks the character rules, is treated as absent (the file isn't refused; StackNestViewerKit gives `nil`).
+- Save the port of `book` with the ticket. The ticket goes to `http://127.0.0.1:<that port>`.
+- The new reference file carries a new ticket. Replace the saved one with it.
+
+### Asking StackNest to reopen a book
+
+This endpoint is separate from the four book requests. Don't append it to `book`; send it to this URL:
+
+```
+POST http://127.0.0.1:<port>/api/v1/viewer/reopen
+Authorization: Bearer <reopenTicket>
+Content-Type: application/json
+
+{"version":1}
+```
+
+- `Authorization` carries the ticket. The reference file's `token` doesn't work here, and the ticket doesn't work for any other API.
+- The body is at most 1 KiB, and `version` is `1`. StackNest ignores keys it doesn't know. Neither the body nor a query can name a book, path, app or page.
+- Send the [identification header](#identification-header) too. No reference file is open yet, so put the newest version the viewer reads in `format=`.
+- Requests with an `Origin` header are refused.
+
+These are the responses. A success has the body `{"result":"<result>"}`, and a refusal has `{"reason":"<code>"}`.
+
+| Status | Result or code | Meaning |
+|---|---|---|
+| 200 | `handedOver` | The book was handed over again |
+| 202 | `preparing` | Preparing the book is taking more than 10 seconds. StackNest keeps going and hands the book over when it is ready |
+| 400 | (no code) | The body isn't JSON whose `version` is `1` |
+| 401 | `invalidTicket` | The ticket is damaged or was invalidated |
+| 403 | `disabled` | StackNest's settings don't allow reopening |
+| 404 | `bookNotFound` | The book is gone, or a different book took its place |
+| 409 | `libraryNotOpen` | The book's library isn't open in StackNest |
+| 409 | `libraryLocked` | The book's library is locked |
+| 409 | `viewerChanged` | StackNest no longer opens the book in the app that received the ticket |
+| 413 | (no code) | The body is over 1 KiB |
+| 429 | `tooManyRequests` | Too many requests (at most 30 a minute in total). Carries `Retry-After` |
+| 500 | `handoffFailed` | Preparing or handing over the book failed |
+| 503 | `starting` | StackNest is still starting. Carries `Retry-After: 1` |
+
+- Treat an unknown code like `handoffFailed`. A 401 or 404 without a code comes from an older StackNest that doesn't know about reopening.
+- Resend only when the connection is refused or on 503 `starting`. Don't resend a request that timed out, because StackNest may have received it. While a request with the same ticket is in progress, StackNest doesn't start another one and returns the same result.
+- If the connection is refused and StackNest isn't running, launch the app with the bundle ID `app.shelfsmith.stacknest` and resend. StackNestViewerKit's `StackNestReopener` takes care of launching, waiting and resending (for up to 30 seconds after launching StackNest or once it answers that it is starting, and up to 5 seconds when it is running but can't be reached).
+- **When StackNest's port changes, earlier tickets no longer reach it.** Tell the reader to open the book from StackNest once; that replaces the ticket with a new one.
+- A request that reached StackNest isn't stopped when the viewer cancels. **The book can still arrive after a cancellation or timeout**; treat it as an ordinary open.
+- StackNest doesn't show the notice described in [Checking that the book was loaded](#checking-that-the-book-was-loaded) for a book it handed over this way.
+
+### What viewers must do
+
+1. Ask only in response to a user action, never for links inside a book or values passed in by other apps.
+2. Leave the ticket out of anything shared or exported.
+3. Expect the book to arrive as an ordinary open (`application(_:open:)`), as before. The response never contains the book or a reference file.
+
 ## Checking that the book was loaded
 
 - A while after the hand-off (15 seconds by default), StackNest checks once whether the token was used, from the records of its own 127.0.0.1 endpoint, for local books and relayed remote books alike. (Only in the form that connects to the remote server directly instead of relaying does it check through the status API, `GET /api/v1/viewer-tokens/{tokenID}`, from the connection that issued the token.)
@@ -194,6 +257,10 @@ When the reader selects several books in StackNest and opens them in an external
 - Send the token only to the origin (scheme, host and port) given by `book` in the file. Don't attach it to redirects or to any other host.
 - Restricting the host to 127.0.0.1 still leaves the port and path to the reference file. If a tampered file points `book` at a path of another service on 127.0.0.1, the viewer sends that service fixed-shape requests carrying the token (`GET {book}/manifest`, `POST {book}/progress` and so on). Check that the path of `book` has one of the shapes StackNest writes (the two above) before making requests (StackNestViewerKit does so by default).
 - Only the principal that issued a token can read whether it was used (`GET /api/v1/viewer-tokens/{tokenID}`). But when the shared server runs with a fixed token (no grants), principals can't be told apart, so every connection holding that token can read the use status (the time and the identification header only) of per-book tokens issued with it. On the 127.0.0.1 endpoint with Local Control on, the CLI and MCP token can read the status of tokens the app issued. Either way only the identification header's value is visible, never the book or the token.
+- The reopen ticket (`reopenTicket`) is a secret too. It has no expiry, so save it where other apps and users can't read it, and don't log it. Send it only to `http://127.0.0.1:<the saved port>`, without following redirects or using a proxy.
+- All a ticket can do is ask StackNest to hand that book over again to the external viewer set in StackNest. It can't read the book or the reading position. StackNest hands the book over only while its library is open in StackNest and unlocked.
+- While StackNest isn't running, another app listening on the same port can read a ticket sent there. That app, too, can only make the request above with it.
+- The user can invalidate all earlier tickets in StackNest's settings (they then get 401 `invalidTicket`). Requests are also refused while reopening is turned off (403 `disabled`), but earlier tickets work again once it is turned back on.
 
 ## Versions
 
@@ -216,3 +283,4 @@ Changes to this document that don't change the format version.
 | 2026-12-02 | Added `bookIdentity` (the book's identity) to `manifest` |
 | 2026-12-02 | Added `pageNames` (the page names) to `manifest?pageNames=1` |
 | 2026-12-02 | Added `handoff` (the group of books handed over together) to the reference file |
+| 2026-12-27 | Added `reopenTicket` (the reopen ticket) to the reference file, and `POST /api/v1/viewer/reopen` for asking StackNest to hand a book over again |

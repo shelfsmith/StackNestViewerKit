@@ -479,6 +479,7 @@ private struct Bench: Sendable {
         configuration.sleep = {
             clock.sleep($0)
             // 偽の時計はすぐ進むので、起動の Task が走り出す前に `reopen` が終わらないよう、始まるのを待つ。
+            // 起動の開始を待つので、起動が走り出す前に抜ける順はどの試験でも起きない。
             if !isRunning, launcher.checks > 0 { _ = await waitUntil { launcher.launches > 0 } }
         }
         configuration.now = { [stub] in clock.now + .seconds(secondsPerRequest * stub.reopenRequests.count) }
