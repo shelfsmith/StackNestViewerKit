@@ -12,7 +12,7 @@ A Swift package for external viewers to read StackNest books and write the readi
 1 か所で実装し、ビューアの差し込みを数十行にする。
 
 - `StackNestViewerKitCore`: 参照ファイルの型・宣言の解釈・名乗り・エラーと英日の文言（通信を持たない）
-- `StackNestViewerKit`: 本のセッション（async と同期）・先読み・読書位置の書き戻し（Core を再輸出する）
+- `StackNestViewerKit`: 本のセッション（async と同期）・先読み・読書位置の書き戻し・本の開き直し（Core を再輸出する）
 - `StackNestViewerKitTesting`: ビューアの試験のための `URLProtocol` の見立てとサンプル
 
 依存パッケージは無い（macOS 標準のフレームワークだけ）。形式の文書は [Documentation/BookReferenceFormat.md](Documentation/BookReferenceFormat.md)
@@ -20,7 +20,8 @@ A Swift package for external viewers to read StackNest books and write the readi
 
 [StackNest](https://github.com/shelfsmith/stacknest) is an image book library manager for the Mac. It hands a
 supporting viewer a reference file (`.stacknestbook`) instead of the book's file; the viewer fetches pages one at a
-time from the API on 127.0.0.1 named in the file and writes the reading position back. This kit implements that
+time from the API on 127.0.0.1 named in the file and writes the reading position back. A viewer can also ask
+StackNest to reopen a book it handed over earlier. This kit implements that
 contract (format, declaration, identification, status codes, token handling) in one place, so integrating takes a
 few dozen lines. It has no dependencies beyond macOS's own frameworks. The format is documented in
 [Documentation/BookReferenceFormat.en.md](Documentation/BookReferenceFormat.en.md).
@@ -106,11 +107,21 @@ minor release can break the API, so stay within one minor version.
 9. **エラー / Errors**: `switch error.code { … default: … }` で受け、残りは `error.message()` の英日の文言に任せる。
    Catch with `switch error.code { … default: … }` (the code is an open set) and leave the rest to the English and
    Japanese text of `error.message()`.
-10. **ライブラリの機能（推奨） / Library features (recommended)**: 鍵を保存しない。本の同一性は参照ファイルのパスで取る（`book`
+10. **ライブラリの機能（推奨） / Library features (recommended)**: 鍵（`token`）を保存しない。開き直しの券
+    （`reopenTicket`）は、秘密として保存してよい。本の同一性は参照ファイルのパスで取る（`book`
     の URL は開くたびに変わることがある）。参照ファイルの本はコレクション・書き出し・メタデータに入れない（期限が
     切れると読めなくなり、StackNest が参照ファイルを消す）。
-    Never store the token; identify the book by the reference file's path; keep reference books out of collections,
-    exports and metadata.
+    Never store the token (the reopen ticket, `reopenTicket`, may be saved as a secret); identify the book by the
+    reference file's path; keep reference books out of collections, exports and metadata.
+11. **開き直し（任意） / Reopening (optional)**: 参照ファイルの `reopenTicket` を本の記録と一緒に保存し、利用者の操作から
+    `StackNestReopener.reopen(_:)` を呼ぶと、StackNest が本を渡し直す（対応した版の StackNest で、開き直しを許可したとき）。
+    詳しくは DocC の「[本の開き直し](Sources/StackNestViewerKit/StackNestViewerKit.docc/ReopeningBooks.md)」と
+    [形式の文書](Documentation/BookReferenceFormat.md#開き直しの券reopenticket)。
+    Save the reference file's `reopenTicket` with your record of the book and call `StackNestReopener.reopen(_:)` in
+    response to a user action; StackNest hands the book over again (it needs a version of StackNest that supports
+    reopening, with reopening allowed). See
+    "[Reopening Books](Sources/StackNestViewerKit/StackNestViewerKit.docc/ReopeningBooks.md)" in the DocC and the
+    [format document](Documentation/BookReferenceFormat.en.md#reopen-ticket-reopenticket).
 
 ### 統合の例 / Integration Example
 
@@ -175,6 +186,7 @@ The same code is compiled by the tests and by the host-mode checks in `Samples`.
   （127.0.0.1 の別のサービスへ鍵を送らない。`allowsAnyBookPath` で外せる）。
 - プロキシは使わない（システムや PAC のプロキシは無効にする）ので、鍵がプロキシへ渡ることはない。
 - 鍵はメモリの中だけ。`StackNestBookReference` は `Codable` ではなく、説明・`dump` では伏せる。
+- 開き直しの券は秘密で、期限が無い。券でできるのは、StackNest に本の渡し直しを頼むことだけ（本は読めない）。
 - 本文は 64 MiB まで、期限は要求のたびに確かめ、`URLSession` はキャッシュ・クッキー・資格情報の保管を持たない。
 - `waitLimit`（既定 25 秒）は要求ごとに数える。async の顔も同期の顔も、1 回の呼び出しは要求を最大 3 件（範囲の確かめ・
   ページ・404 の後の読み直し）出しうるので、最悪で `waitLimit` の 3 倍まで待ってから `.cannotConnect` で戻る。
@@ -188,6 +200,8 @@ The same code is compiled by the tests and by the host-mode checks in `Samples`.
   `/api/v1/relay/…`), so the token never goes to another service on 127.0.0.1 (`allowsAnyBookPath` turns this off).
 - Never uses a proxy (system and PAC proxies are disabled), so the token can't reach one.
 - Keeps the token in memory only; `StackNestBookReference` isn't `Codable` and redacts the token.
+- The reopen ticket is a secret with no expiry. All it can do is ask StackNest to hand the book over again (it can't
+  read the book).
 - Caps bodies at 64 MiB, checks expiry before every request, and uses no cache, cookie or credential storage.
 - `waitLimit` (25 seconds by default) is counted per request. A single async or blocking call can make up to three
   requests (range check, the page, a manifest re-read after a 404), so in the worst case it waits up to three times
