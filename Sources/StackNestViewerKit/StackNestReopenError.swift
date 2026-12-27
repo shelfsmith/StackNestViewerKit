@@ -80,8 +80,8 @@ enum StackNestReopenMessages {
 
     static let table: [StackNestReopenError.Code: Entry] = [
         .invalidTicket: (
-            english: "The saved link to this book no longer works. Open this book from StackNest once.",
-            japanese: "この本を開き直すための記録が使えなくなりました。StackNest からこの本を一度開き直してください。"),
+            english: "The ticket for reopening this book no longer works. Open this book from StackNest once.",
+            japanese: "この本を開き直すための券が使えなくなりました。StackNest からこの本を一度開き直してください。"),
         .disabled: (
             english: "Reopening is turned off. Allow external viewers to reopen books in StackNest's settings, then try again.",
             japanese: "開き直しが許可されていません。StackNest の設定で外部ビューアからの開き直しを許可してから、もう一度お試しください。"),

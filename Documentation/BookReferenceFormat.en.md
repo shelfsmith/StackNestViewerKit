@@ -182,7 +182,7 @@ A ticket for opening a book StackNest handed over earlier once more, from the vi
 - It uses only ASCII letters, digits, `-`, `_` and `.`, 1 to 2048 characters. Don't interpret its contents.
 - A reader accepts a ticket only when `book` is `http`, its host is `127.0.0.1` and its port is explicit. A ticket that doesn't meet these conditions, or breaks the character rules, is treated as absent (the file isn't refused; StackNestViewerKit gives `nil`).
 - Save the port of `book` with the ticket. The ticket goes to `http://127.0.0.1:<that port>`.
-- The new reference file carries a new ticket. Replace the saved one with it. When a file you open has no ticket, keep the saved one (StackNest adds no ticket while reopening is turned off, but earlier tickets work again once it is turned back on).
+- The new reference file also carries a ticket. Replace the saved one with it. When a file you open has no ticket, keep the saved one (StackNest adds no ticket while reopening is turned off, but earlier tickets work again once it is turned back on).
 
 ### Asking StackNest to reopen a book
 
@@ -199,7 +199,7 @@ Content-Type: application/json
 - `Authorization` carries the ticket. The reference file's `token` doesn't work here, and the ticket doesn't work for any other API.
 - The body is at most 1 KiB, and `version` is `1`. StackNest ignores keys it doesn't know. Neither the body nor a query can name a book, path, app or page.
 - Send the [identification header](#identification-header) too. No reference file is open yet, so put the newest version the viewer reads in `format=`.
-- Requests with an `Origin` header are refused.
+- Requests with an `Origin` header are refused with 403 and an empty body (no reason code).
 
 These are the responses. A success has the body `{"result":"<result>"}`, and a refusal has `{"reason":"<code>"}`.
 

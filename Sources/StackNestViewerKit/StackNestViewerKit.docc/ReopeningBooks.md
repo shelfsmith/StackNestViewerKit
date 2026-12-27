@@ -10,16 +10,17 @@ Reopening a book StackNest handed over earlier, from the viewer's history for ex
 本の記録と一緒に保存できる。券が付くのは、対応した版の StackNest で外部ビューアからの開き直しが許可されていて、本がこの Mac の
 ライブラリにあるときだけで、ほかでは nil になる。
 
-本を開くたびに、保存してある券を新しい券に置き換える。新しい参照ファイルに券が無いときは、前の券を残す（開き直しの許可が
-オフの間は券が付かないが、オンに戻すと前の券がまた使える）。券は、読めなくても履歴の 1 件が失われないように、`try?` で読む。
+本を開くたびに、保存してある券を、参照ファイルに載っている券と置き換える。参照ファイルに券が無いときは、前の券を
+残す（開き直しの許可がオフの間は券が付かないが、オンに戻すと前の券がまた使える）。券は、読めなくても履歴の 1 件が
+失われないように、`try?` で読む。
 
 The reference file's token expires after 30 days, so use ``StackNestBookReference/reopenTicket`` to reopen a book
 later. The ticket is `Codable` and can be saved with the viewer's record of the book. There is one only when a version
 of StackNest that supports reopening allows it for external viewers and the book is in a library on this Mac;
 otherwise it is nil.
 
-Replace the saved ticket with the new one each time the book opens. When the new reference file has no ticket, keep the
-saved one (there is no ticket while reopening is turned off, but earlier tickets work again once it is turned back on).
+Each time the book opens, replace the saved ticket with the one in the reference file. When the file has no ticket, keep
+the saved one (there is no ticket while reopening is turned off, but earlier tickets work again once it is turned back on).
 Decode the ticket with `try?`, so that a damaged ticket doesn't cost you the whole history entry.
 
 ```swift
@@ -199,11 +200,14 @@ func makeReopener(
 - To test launching, replace the configuration's `launcher` using ``StackNestLauncher/init(isRunning:launch:)``.
 
 開発中の StackNest など、場所を決めた版で試すときは ``StackNestLauncher/application(at:)`` を渡す。その場所に StackNest が
-無ければ、何も起動せずに `notInstalled` になる。`url` には、利用者やほかのアプリから渡された値を使わない。
+無ければ、何も起動せずに `notInstalled` になる。`url` には、利用者やほかのアプリから渡された値を使わない。サンドボックスの
+アプリからは、`/Applications` の外にある StackNest の中身を読めず、起動できない（`notInstalled` になる）ことがある。その場合は、
+その場所の読み取りの権限が要る。
 
 To try a StackNest at a given location, such as a development build, pass ``StackNestLauncher/application(at:)``. It
 fails with `notInstalled`, launching nothing, unless StackNest is there. Don't pass a `url` that came from the user or
-another app.
+another app. A sandboxed app may be unable to read a StackNest outside `/Applications`, and so fail to launch it (with
+`notInstalled`); it then needs read access to that location.
 
 ```swift
 import Foundation
