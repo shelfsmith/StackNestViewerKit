@@ -267,6 +267,8 @@ private final class LaunchAttempt: Sendable {
     init(_ launcher: StackNestLauncher) {
         task = Task { [result] in
             do {
+                // 走り出す前に `reopen` が抜けていたら、起動しない。
+                try Task.checkCancellation()
                 try await launcher.launch()
             } catch {
                 result.set(error is StackNestReopenError || error is CancellationError

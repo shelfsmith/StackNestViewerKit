@@ -476,7 +476,11 @@ private struct Bench: Sendable {
                 defer { launcher.noteFinish() }
                 try await onLaunch()
             })
-        configuration.sleep = { clock.sleep($0) }
+        configuration.sleep = {
+            clock.sleep($0)
+            // 偽の時計はすぐ進むので、起動の Task が走り出す前に `reopen` が終わらないよう、始まるのを待つ。
+            if !isRunning, launcher.checks > 0 { _ = await waitUntil { launcher.launches > 0 } }
+        }
         configuration.now = { [stub] in clock.now + .seconds(secondsPerRequest * stub.reopenRequests.count) }
         adjust(&configuration)
         reopener = StackNestReopener(configuration: configuration)
