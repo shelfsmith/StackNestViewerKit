@@ -22,7 +22,7 @@ path to identify the book (the `book` URL can change each time the book is opene
 
 - 券でできるのは、StackNest に「その本を、StackNest で設定してある外部ビューアへ渡し直す」よう頼むことだけ。本は読めない。
 - 部品は券を `http://127.0.0.1:<券のポート>` にだけ送り、リダイレクトに付いて行かず、プロキシも使わない。それでも、StackNest が
-  終了している間に同じポートで待ち受ける別のアプリには、券を読まれうる。
+  そのポートで待ち受けていないとき（終了している間や、ポートが変わった後）は、同じポートで待ち受ける別のアプリに券を読まれうる。
 - 利用者は StackNest の設定で、それまでの券を無効にできる。
 
 Unlike the token, a ``StackNestReopenTicket`` may be saved, with the viewer's history for example. It is still a
@@ -32,7 +32,8 @@ other apps and users can't read it, and keep it out of anything shared, exported
 - All a ticket can do is ask StackNest to hand that book over again to the external viewer set in StackNest. It can't
   read the book.
 - The kit sends the ticket only to `http://127.0.0.1:<the ticket's port>` and never uses redirects or proxies. Even so,
-  while StackNest isn't running, another app listening on the same port can read the ticket.
+  when StackNest isn't listening on that port (while it isn't running, or after its port changed), another app
+  listening on the same port can read the ticket.
 - The user can invalidate earlier tickets in StackNest's settings.
 
 使い方は <doc:ReopeningBooks>。 / See <doc:ReopeningBooks> for how to use it.

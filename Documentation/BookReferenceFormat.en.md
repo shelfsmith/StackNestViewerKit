@@ -182,7 +182,7 @@ A ticket for opening a book StackNest handed over earlier once more, from the vi
 - It uses only ASCII letters, digits, `-`, `_` and `.`, 1 to 2048 characters. Don't interpret its contents.
 - A reader accepts a ticket only when `book` is `http`, its host is `127.0.0.1` and its port is explicit. A ticket that doesn't meet these conditions, or breaks the character rules, is treated as absent (the file isn't refused; StackNestViewerKit gives `nil`).
 - Save the port of `book` with the ticket. The ticket goes to `http://127.0.0.1:<that port>`.
-- The new reference file carries a new ticket. Replace the saved one with it.
+- The new reference file carries a new ticket. Replace the saved one with it. When a file you open has no ticket, keep the saved one (StackNest adds no ticket while reopening is turned off, but earlier tickets work again once it is turned back on).
 
 ### Asking StackNest to reopen a book
 
@@ -215,11 +215,11 @@ These are the responses. A success has the body `{"result":"<result>"}`, and a r
 | 409 | `libraryLocked` | The book's library is locked |
 | 409 | `viewerChanged` | StackNest no longer opens the book in the app that received the ticket |
 | 413 | (no code) | The body is over 1 KiB |
-| 429 | `tooManyRequests` | Too many requests (at most 30 a minute in total). Carries `Retry-After` |
+| 429 | `tooManyRequests` | Too many requests. Wait for the seconds in `Retry-After` before asking again |
 | 500 | `handoffFailed` | Preparing or handing over the book failed |
 | 503 | `starting` | StackNest is still starting. Carries `Retry-After: 1` |
 
-- Treat an unknown code like `handoffFailed`. A 401 or 404 without a code comes from an older StackNest that doesn't know about reopening.
+- Treat an unknown code like `handoffFailed`. A 401 or 404 without a code comes from an older StackNest that doesn't know about reopening, or from another server listening on the previous port after StackNest's port changed. Tell the reader to open the book from StackNest once.
 - Resend only when the connection is refused or on 503 `starting`. Don't resend a request that timed out, because StackNest may have received it. While a request with the same ticket is in progress, StackNest doesn't start another one and returns the same result.
 - If the connection is refused and StackNest isn't running, launch the app with the bundle ID `app.shelfsmith.stacknest` and resend. StackNestViewerKit's `StackNestReopener` takes care of launching, waiting and resending (for up to 30 seconds after launching StackNest or once it answers that it is starting, and up to 5 seconds when it is running but can't be reached).
 - **When StackNest's port changes, earlier tickets no longer reach it.** Tell the reader to open the book from StackNest once; that replaces the ticket with a new one.
@@ -259,7 +259,7 @@ These are the responses. A success has the body `{"result":"<result>"}`, and a r
 - Only the principal that issued a token can read whether it was used (`GET /api/v1/viewer-tokens/{tokenID}`). But when the shared server runs with a fixed token (no grants), principals can't be told apart, so every connection holding that token can read the use status (the time and the identification header only) of per-book tokens issued with it. On the 127.0.0.1 endpoint with Local Control on, the CLI and MCP token can read the status of tokens the app issued. Either way only the identification header's value is visible, never the book or the token.
 - The reopen ticket (`reopenTicket`) is a secret too. It has no expiry, so save it where other apps and users can't read it, and don't log it. Send it only to `http://127.0.0.1:<the saved port>`, without following redirects or using a proxy.
 - All a ticket can do is ask StackNest to hand that book over again to the external viewer set in StackNest. It can't read the book or the reading position. StackNest hands the book over only while its library is open in StackNest and unlocked.
-- While StackNest isn't running, another app listening on the same port can read a ticket sent there. That app, too, can only make the request above with it.
+- When StackNest isn't listening on that port (while it isn't running, or after its port changed), another app listening on the same port can read a ticket sent there. That app, too, can only make the request above with it.
 - The user can invalidate all earlier tickets in StackNest's settings (they then get 401 `invalidTicket`). Requests are also refused while reopening is turned off (403 `disabled`), but earlier tickets work again once it is turned back on.
 
 ## Versions

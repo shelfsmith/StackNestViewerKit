@@ -5,7 +5,7 @@ import Foundation
 /// 渡し直す（券で本を直接読めるわけではない）。
 ///
 /// 参照ファイルの `reopenTicket`（`StackNestBookReference.reopenTicket`）から得る。ビューアは中身を解釈せず、履歴などと
-/// いっしょに `Codable` で保存しておける。
+/// いっしょに `Codable` で保存しておける。保存の形は版をまたいで読める。
 ///
 /// 券は秘密として扱う。`description`・`debugDescription`・`dump` は券を `<redacted>` にするが、`Codable` の書き出しには
 /// 券がそのまま入る。保存先はほかのアプリやユーザーから読めない場所にし、共有や書き出しの対象にしない。
@@ -15,7 +15,7 @@ import Foundation
 /// responds by handing over a new reference file; the ticket itself doesn't give access to the book.
 ///
 /// It comes from the reference file's `reopenTicket` (`StackNestBookReference.reopenTicket`). Viewers don't interpret
-/// it; they can save it with `Codable` alongside their history.
+/// it; they can save it with `Codable` alongside their history. The saved form stays readable across versions of the kit.
 ///
 /// Treat the ticket as a secret. `description`, `debugDescription` and `dump` redact it, but `Codable` output contains
 /// it as is, so save it where other apps and users can't read it, and leave it out of anything shared or exported.
@@ -31,10 +31,8 @@ public struct StackNestReopenTicket: Sendable, Hashable, Codable, CustomStringCo
     public static let maxTokenLength = 2048
 
     /// 形の合わない値では nil。券は 1〜`maxTokenLength` 文字の ASCII の英数字と `-`・`_`・`.`、ポートは 1〜65535。
-    ///
-    /// Returns nil for malformed values. The ticket is 1 to `maxTokenLength` ASCII letters, digits, `-`, `_` and `.`;
-    /// the port is 1 to 65535.
-    public init?(token: String, port: Int) {
+    /// 公開しない（ビューアは参照ファイルと保存した値からだけ券を得る）。
+    package init?(token: String, port: Int) {
         guard Self.isAcceptable(token: token), (1...65535).contains(port) else { return nil }
         self.token = token
         self.port = port
@@ -53,9 +51,9 @@ public struct StackNestReopenTicket: Sendable, Hashable, Codable, CustomStringCo
         case token, port
     }
 
-    /// 保存した値を読む。`init(token:port:)` が受け付けない値は `DecodingError.dataCorrupted` を投げる。
+    /// 保存した値を読む。券かポートの形が外れた値は `DecodingError.dataCorrupted` を投げる。
     ///
-    /// Reads a saved value. Throws `DecodingError.dataCorrupted` for values `init(token:port:)` refuses.
+    /// Reads a saved value. Throws `DecodingError.dataCorrupted` when the ticket or the port is malformed.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let token = try container.decode(String.self, forKey: .token)

@@ -22,7 +22,7 @@ struct StackNestReopenerTests {
         #expect(request.matchesTicket)
         #expect(request.contentType == "application/json")
         #expect(request.body == Data(#"{"version":1}"#.utf8))
-        #expect(request.identification == expectedViewerHeader)
+        #expect(request.viewerHeader == expectedViewerHeader)
         #expect(bench.stub.requests.isEmpty, "本の API の記録には混ざらない")
         #expect(bench.clock.sleeps.isEmpty)
     }
@@ -34,7 +34,7 @@ struct StackNestReopenerTests {
                 bundleIdentifier: "com.example.viewer", version: "2.0", format: 99)
         })
         _ = try await bench.reopen()
-        let sent = StackNestViewerIdentification.parse(bench.stub.reopenRequests.first?.identification)
+        let sent = StackNestViewerIdentification.parse(bench.stub.reopenRequests.first?.viewerHeader)
         #expect(sent?.bundleIdentifier == "com.example.viewer")
         #expect(sent?.version == "2.0")
         #expect(sent?.format == StackNestFormat.supportedVersions.max())
@@ -69,7 +69,7 @@ struct StackNestReopenerTests {
         await Bench([.json(status, #"{"reason":"\#(reason)"}"#)]).expectFailure(.handoffFailed, requests: 1)
     }
 
-    @Test("符号の無い 401・404 は、開き直しを知らない StackNest", arguments: [401, 404], ["", "Not Found", "{}"])
+    @Test("符号の無い 401・404 は、unsupported（古い StackNest か、別のサーバ）", arguments: [401, 404], ["", "Not Found", "{}"])
     func missingReasonMeansUnsupported(status: Int, body: String) async {
         await Bench([.json(status, body)]).expectFailure(.unsupported, requests: 1)
     }
@@ -292,6 +292,13 @@ struct StackNestReopenerTests {
         #expect(bench.launcher.launches == 0)
     }
 
+    @Test("呼び出しが取り消されていないのに通信の側が返した取り消しは、unreachable にする（送り直さない）")
+    func transportCancellationIsUnreachable() async {
+        let bench = Bench([.failure(.cancelled)], isRunning: false)
+        await bench.expectFailure(.unreachable, requests: 1)
+        #expect(bench.launcher.launches == 0)
+    }
+
     // MARK: - 取り消し
 
     @Test("待ちの途中の取り消しで止まり、その後は送らない")
@@ -422,9 +429,11 @@ struct StackNestReopenerTests {
             .libraryLocked: "StackNest で解錠",
             .libraryNotOpen: "StackNest でライブラリを開",
             .disabled: "StackNest の設定で外部ビューアからの開き直しを許可",
+            .unsupported: "StackNest からこの本を一度開き直してください",
             .startupTimedOut: "StackNest の起動に時間がかかっています。もう一度お試しください",
         ]
         if let step = nextSteps[code] { #expect(japanese.contains(step)) }
+        if code == .unsupported { #expect(english.contains("Open this book from StackNest once")) }
     }
 
     @Test("文の表に余りは無く、表に無いコードは handoffFailed の文になる")

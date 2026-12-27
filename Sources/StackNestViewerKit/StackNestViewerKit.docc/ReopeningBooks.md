@@ -8,12 +8,19 @@ Reopening a book StackNest handed over earlier, from the viewer's history for ex
 
 参照ファイルの鍵は 30 日で切れるので、後から開き直すには ``StackNestBookReference/reopenTicket`` を使う。券は `Codable` で、
 本の記録と一緒に保存できる。券が付くのは、対応した版の StackNest で外部ビューアからの開き直しが許可されていて、本がこの Mac の
-ライブラリにあるときだけで、ほかでは nil になる。本を開くたびに、保存してある券を新しい券に置き換える。
+ライブラリにあるときだけで、ほかでは nil になる。
+
+本を開くたびに、保存してある券を新しい券に置き換える。新しい参照ファイルに券が無いときは、前の券を残す（開き直しの許可が
+オフの間は券が付かないが、オンに戻すと前の券がまた使える）。券は、読めなくても履歴の 1 件が失われないように、`try?` で読む。
 
 The reference file's token expires after 30 days, so use ``StackNestBookReference/reopenTicket`` to reopen a book
 later. The ticket is `Codable` and can be saved with the viewer's record of the book. There is one only when a version
 of StackNest that supports reopening allows it for external viewers and the book is in a library on this Mac;
-otherwise it is nil. Replace the saved ticket with the new one each time the book opens.
+otherwise it is nil.
+
+Replace the saved ticket with the new one each time the book opens. When the new reference file has no ticket, keep the
+saved one (there is no ticket while reopening is turned off, but earlier tickets work again once it is turned back on).
+Decode the ticket with `try?`, so that a damaged ticket doesn't cost you the whole history entry.
 
 ```swift
 import StackNestViewerKit
@@ -25,13 +32,35 @@ struct HistoryEntry: Codable {
     var reopenTicket: StackNestReopenTicket?
 }
 
-func historyEntry(for session: StackNestBookSession) async throws -> HistoryEntry {
-    let manifest = try await session.manifest()
-    return HistoryEntry(
-        title: session.reference.title, bookIdentity: manifest.bookIdentity,
-        reopenTicket: session.reference.reopenTicket)
+extension HistoryEntry {
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        title = try container.decode(String.self, forKey: .title)
+        bookIdentity = try container.decodeIfPresent(String.self, forKey: .bookIdentity)
+        // 券が壊れていても、1 件は読む。 / Keep the entry even if the ticket is damaged.
+        reopenTicket = try? container.decode(StackNestReopenTicket.self, forKey: .reopenTicket)
+    }
+}
+
+/// 開いた本を履歴に書く。 / Records an opened book in the history.
+func record(_ session: StackNestBookSession, in history: inout [HistoryEntry], identity: String?) {
+    let reference = session.reference
+    if let identity, let index = history.firstIndex(where: { $0.bookIdentity == identity }) {
+        history[index].title = reference.title
+        // 新しい券が無ければ、前の券を残す。 / Keep the saved ticket when there is no new one.
+        history[index].reopenTicket = reference.reopenTicket ?? history[index].reopenTicket
+    } else {
+        history.append(HistoryEntry(
+            title: reference.title, bookIdentity: identity, reopenTicket: reference.reopenTicket))
+    }
 }
 ```
+
+`identity` には ``StackNestBookManifest/bookIdentity`` を渡す。届いた参照ファイルと履歴の 1 件は、この値で突き合わせる
+（参照ファイルのパスと `book` の URL は、渡し直すたびに変わりうる）。
+
+Pass ``StackNestBookManifest/bookIdentity`` as `identity`, and use it to match an arriving reference file to a history
+entry (the file's path and the `book` URL can change with every handoff).
 
 券は秘密として扱い、共有や書き出しの対象にしない（<doc:Security>）。
 
@@ -41,10 +70,16 @@ Treat the ticket as a secret and leave it out of anything shared or exported (se
 
 ``StackNestReopener/reopen(_:)`` を、利用者の操作からだけ呼ぶ。本の中のリンクや、ほかのアプリから渡された値では呼ばない。
 本は戻り値ではなく、いつもの受け渡しと同じく、新しい参照ファイルを「開く」頼み（`application(_:open:)`）として届く。
+`reopen(_:)` が戻る前に届くこともあるので、戻るのを待ってから受け取る作りにしない。
 
 Call ``StackNestReopener/reopen(_:)`` only in response to a user action, never for links inside a book or values
 passed in by other apps. The book isn't returned: it arrives like any other handoff, as a request to open a new
-reference file (`application(_:open:)`).
+reference file (`application(_:open:)`). It can arrive before `reopen(_:)` returns, so don't wait for the return
+before accepting it.
+
+部品が持つのは失敗の文だけで、`preparing` のときの文はビューアが用意する。
+
+The kit has messages for failures only; the viewer supplies its own text for `preparing`.
 
 ```swift
 import StackNestViewerKit
@@ -53,7 +88,10 @@ import StackNestViewerKit
 func reopen(_ ticket: StackNestReopenTicket, with reopener: StackNestReopener) async -> String? {
     do {
         let outcome = try await reopener.reopen(ticket)
-        return outcome == .preparing ? "StackNest が本を用意しています。" : nil
+        guard outcome == .preparing else { return nil }
+        // この文はビューアが用意する。 / The viewer supplies this text.
+        return StackNestLanguage.preferred == .japanese
+            ? "StackNest が本を用意しています。" : "StackNest is preparing the book."
     } catch let error as StackNestReopenError {
         return error.message()  // 既定の英日の文言 / The default English or Japanese message
     } catch {
@@ -64,30 +102,37 @@ func reopen(_ ticket: StackNestReopenTicket, with reopener: StackNestReopener) a
 
 - StackNest が動いていなければ、前面に出さずに起動し、つながるまで送り直す。起動したとき、または StackNest が起動の途中だと
   答えたときは `launchLimit`（既定 30 秒）、動いているのにつながらないときは `runningLimit`（既定 5 秒）で諦める。
+- 上限の直前に出した要求の答えも待つので、最悪では上限に `requestTimeout`（既定 20 秒）を足したくらい戻らない（既定では
+  50 秒ほど）。待つ間は進行を表示し、利用者が取り消せるようにすることを勧める。
 - 起動すると、StackNest のふだんの起動と同じことが起きる（前回のライブラリの窓や解錠の画面が出ることがある）。ビューアからは
   設定が見えないので、開き直しが許可されていなくても StackNest は起動する。
 - 渡し直せるのは、StackNest で開いていて解錠済みのライブラリの本だけ。
 - 呼び出しの Task を取り消すと、待ちと送り直しをやめて `CancellationError` を投げる。StackNest に届いた頼みは止まらないので、
-  取り消しや時間切れの後に本が届くことがある。いつもの「開く」として扱う。
+  取り消しや時間切れの後に本が届くことがある。いつもの「開く」として扱う。始まった StackNest の起動も止まらない。
 
 - If StackNest isn't running, the kit launches it without bringing it to the front and resends until it can connect.
   It gives up after `launchLimit` (30 seconds by default) when it launched StackNest or StackNest answered that it is
   starting, and after `runningLimit` (5 seconds by default) when StackNest is running but can't be reached.
+- The answer to a request sent just before the limit is still awaited, so in the worst case the call takes about the
+  limit plus `requestTimeout` (20 seconds by default) to return, around 50 seconds with the defaults. Show progress
+  while waiting, and let the user cancel.
 - Launching StackNest does what it always does at startup (windows of the last library or an unlock screen may
   appear). The viewer can't see StackNest's settings, so StackNest launches even if reopening isn't allowed.
 - Only books in a library that is open and unlocked in StackNest can be handed over again.
 - Cancelling the calling task stops the waiting and resending and throws `CancellationError`. A request that already
   reached StackNest isn't stopped, so the book can still arrive after a cancellation or timeout. Treat it as an
-  ordinary open.
+  ordinary open. A launch of StackNest that has begun isn't stopped either.
 
 ## エラーの扱い / Handling Errors
 
 ``StackNestReopenError`` もコードを持つ構造体なので、`default` を必ず書く。文言は `message(language:appName:)` が英日で持つ。
-StackNest のポートが変わった古い券は `unreachable` になる。StackNest から本を一度開けば、新しい券に替わる。
+StackNest のポートが変わった古い券は `unreachable` になる（前のポートで別のサーバが待ち受けていれば、`unsupported` などに
+なる）。StackNest から本を一度開けば、新しい券に替わる。
 
 ``StackNestReopenError`` is also a struct with a code, so always include `default`. `message(language:appName:)` has
-the English and Japanese messages. A ticket from before StackNest's port changed fails with `unreachable`; opening the
-book from StackNest once gives you a new ticket.
+the English and Japanese messages. A ticket from before StackNest's port changed fails with `unreachable` (or
+with `unsupported`, for example, when another server is listening on the previous port). Opening the book from StackNest
+once gives you a new ticket.
 
 ```swift
 import StackNestViewerKit
@@ -129,10 +174,12 @@ func makeReopener(
 - 接続を拒まれたことは `URLError(.cannotConnectToHost)` のまま返す。StackNest の起動と送り直しは、このエラーのときだけ行う。
   ほかの通信のエラーは、すぐ `unreachable` になる。
 - 2xx でない応答も、状態コード・本文・`Retry-After` をそのまま返す。断った理由は本文に入っている。
+- 要求を `dump` やログに出さない。`Authorization` に、期限の無い券が入っている。
 
 - Report a refused connection as `URLError(.cannotConnectToHost)`. The kit launches StackNest and resends only for that
   error; any other transport error fails with `unreachable` at once.
 - Pass non-2xx responses through with their status code, body and `Retry-After`. The body carries the reason for a refusal.
+- Don't `dump` or log the request. Its `Authorization` header contains the ticket, which has no expiry.
 
 ## 試験 / Testing
 

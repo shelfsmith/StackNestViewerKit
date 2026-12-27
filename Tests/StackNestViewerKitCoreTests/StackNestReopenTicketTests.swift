@@ -33,6 +33,14 @@ struct StackNestReopenTicketTests {
         #expect(try JSONDecoder().decode(StackNestReopenTicket.self, from: JSONEncoder().encode(t)) == t)
     }
 
+    /// ビューアは券を期限なしで持ち続けるので、保存の形（キー `token`・`port`）は後の版でも読めなければならない。
+    @Test("前の版が保存した JSON を読める")
+    func readsSavedFormat() throws {
+        let saved = Data(#"{"token":"abc.DEF-_9","port":50123}"#.utf8)
+        let ticket = try JSONDecoder().decode(StackNestReopenTicket.self, from: saved)
+        #expect(ticket == StackNestReopenTicket(token: "abc.DEF-_9", port: 50123))
+    }
+
     @Test("形の外れた券は作れない",
           arguments: ["", "a b", "a\nb", "a/b", "a+b", "a=", "a~b", "券", String(repeating: "a", count: 2049)])
     func malformedTokenIsRefused(_ token: String) {
@@ -85,7 +93,9 @@ struct StackNestReopenTicketTests {
         #expect(!(dumped + "\(ref)").contains("reopenTicket"))
     }
 
-    @Test("参照ファイルの券の形が外れていても開け、券だけが nil になる", arguments: ["valid", "number", "empty", "space", "missing"])
+    @Test("参照ファイルの券の形が外れていても開け、券だけが nil になる", arguments: [
+        "valid", "number", "empty", "space", "missing", "null", "array", "object", "tooLong",
+    ])
     func malformedTicketDoesNotRefuseReference(variant: String) throws {
         let data: Data
         switch variant {
@@ -94,6 +104,12 @@ struct StackNestReopenTicketTests {
         case "number": data = StackNestBookReferenceTests.json(["book": Self.localBook, "reopenTicket": 12])
         case "empty": data = StackNestBookReferenceTests.json(["book": Self.localBook, "reopenTicket": ""])
         case "space": data = StackNestBookReferenceTests.json(["book": Self.localBook, "reopenTicket": "a b"])
+        case "null": data = StackNestBookReferenceTests.json(["book": Self.localBook, "reopenTicket": NSNull()])
+        case "array": data = StackNestBookReferenceTests.json(["book": Self.localBook, "reopenTicket": ["a.b"]])
+        case "object": data = StackNestBookReferenceTests.json(["book": Self.localBook, "reopenTicket": ["token": "a.b"]])
+        case "tooLong":
+            data = StackNestBookReferenceTests.json(
+                ["book": Self.localBook, "reopenTicket": String(repeating: "a", count: 2049)])
         default: data = StackNestBookReferenceTests.json(["book": Self.localBook])
         }
         let ref = try StackNestBookReference.parse(data)
@@ -101,9 +117,9 @@ struct StackNestReopenTicketTests {
         expectOtherFieldsRead(ref, book: Self.localBook)
     }
 
-    @Test("book が http の 127.0.0.1 でない・ポートが書かれていないなら、正しい券でも付けない", arguments: [
+    @Test("book が http の 127.0.0.1 でない・ポートが書かれていない・0 なら、正しい券でも付けない", arguments: [
         "http://192.168.0.2:50123/b", "http://localhost:50123/b", "http://[::1]:50123/b",
-        "http://127.0.0.1.example.com:50123/b", "http://127.0.0.1/b", "https://127.0.0.1:50123/b",
+        "http://127.0.0.1.example.com:50123/b", "http://127.0.0.1/b", "http://127.0.0.1:0/b", "https://127.0.0.1:50123/b",
     ])
     func ticketNeedsLoopbackBookWithPort(book: String) throws {
         let parsed = try StackNestBookReference.parse(

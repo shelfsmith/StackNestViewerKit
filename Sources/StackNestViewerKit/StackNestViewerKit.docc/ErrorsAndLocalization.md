@@ -28,6 +28,11 @@ func notice(for error: StackNestViewerError, appName: String) -> String? {
 }
 ```
 
+開き直しの頼み（``StackNestReopener``）の失敗は別の型 ``StackNestReopenError`` で、受け方は同じ（<doc:ReopeningBooks>）。
+
+Failed reopen requests (``StackNestReopener``) use a separate type, ``StackNestReopenError``, handled the same way (see
+<doc:ReopeningBooks>).
+
 ## 言語 / Language
 
 `message(language:appName:)` の既定の言語は `Bundle.main.preferredLocalizations` の先頭（日本語なら日本語、ほかは

@@ -76,7 +76,7 @@ public final class StackNestStubServer: @unchecked Sendable {
         /// 本文。 / The request body.
         public let body: Data
         /// `X-StackNest-Viewer` の値。 / The identification header.
-        public let identification: String?
+        public let viewerHeader: String?
     }
 
     let id = UUID().uuidString
@@ -242,7 +242,7 @@ public final class StackNestStubServer: @unchecked Sendable {
                 method: request.httpMethod ?? "GET", path: request.url?.path ?? "", query: request.url?.query,
                 matchesTicket: request.value(forHTTPHeaderField: "Authorization") == "Bearer \(reopenTicketToken)",
                 contentType: request.value(forHTTPHeaderField: "Content-Type"), body: body,
-                identification: request.value(forHTTPHeaderField: StackNestViewerIdentification.headerName)))
+                viewerHeader: request.value(forHTTPHeaderField: StackNestViewerIdentification.headerName)))
             guard let next = reopenResponses.first else {
                 return .status(200, headers: ["Content-Type": "application/json"],
                                body: Data(#"{"result":"handedOver"}"#.utf8))

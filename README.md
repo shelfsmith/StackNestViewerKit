@@ -115,12 +115,12 @@ minor release can break the API, so stay within one minor version.
     reference file's path; keep reference books out of collections, exports and metadata.
 11. **開き直し（任意） / Reopening (optional)**: 参照ファイルの `reopenTicket` を本の記録と一緒に保存し、利用者の操作から
     `StackNestReopener.reopen(_:)` を呼ぶと、StackNest が本を渡し直す（対応した版の StackNest で、開き直しを許可したとき）。
-    詳しくは DocC の「[本の開き直し](Sources/StackNestViewerKit/StackNestViewerKit.docc/ReopeningBooks.md)」と
+    詳しくは DocC の「本の開き直し」と
     [形式の文書](Documentation/BookReferenceFormat.md#開き直しの券reopenticket)。
     Save the reference file's `reopenTicket` with your record of the book and call `StackNestReopener.reopen(_:)` in
     response to a user action; StackNest hands the book over again (it needs a version of StackNest that supports
     reopening, with reopening allowed). See
-    "[Reopening Books](Sources/StackNestViewerKit/StackNestViewerKit.docc/ReopeningBooks.md)" in the DocC and the
+    "Reopening Books" in the DocC and the
     [format document](Documentation/BookReferenceFormat.en.md#reopen-ticket-reopenticket).
 
 ### 統合の例 / Integration Example

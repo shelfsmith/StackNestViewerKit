@@ -82,3 +82,9 @@ Xcode のビルド設定では `ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES`（エ
 
 In Xcode build settings, set `ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES` (the
 `com.apple.security.network.client` entitlement). The kit connects only to `127.0.0.1` and `::1` by default (see <doc:Security>).
+
+本の開き直し（<doc:ReopeningBooks>）に、追加の entitlement は要らない。通信は同じ権限で足り、StackNest の起動は
+`NSWorkspace` で行う。
+
+Reopening books (<doc:ReopeningBooks>) needs no additional entitlements: the same network entitlement covers the
+requests, and StackNest is launched through `NSWorkspace`.

@@ -33,8 +33,12 @@ public final class StackNestReopener: Sendable {
     /// 頼み方の設定。 / Reopen settings.
     public struct Configuration: Sendable {
         /// 1 回の要求の無通信の時間切れ。時間切れになった頼みは、StackNest に届いているかもしれないので送り直さない。
+        /// 10 秒より短くしない。StackNest は本の用意が 10 秒を超えると `preparing` を返すので、短いと、用意に時間の
+        /// かかる本が `.unreachable` になり、その後で本が届く。
         ///
         /// Per-request idle timeout. A request that timed out isn't resent, because StackNest may have received it.
+        /// Don't make it shorter than 10 seconds: StackNest answers `preparing` once preparing a book takes more than
+        /// 10 seconds, so with a shorter timeout a slow book fails with `.unreachable` and then arrives anyway.
         public var requestTimeout: Duration = .seconds(20)
         /// StackNest を起動したとき、または StackNest が起動の途中だと答えたときに、送り直しを続ける上限。`reopen(_:)` を
         /// 呼んだ時刻から数え、要求にかかった時間も含む。起動の処理が戻らなくても、この上限で諦める。
@@ -128,7 +132,9 @@ public final class StackNestReopener: Sendable {
             case .finished(let result):
                 return try result.get()
             case .cancelled:
-                throw CancellationError()
+                // 呼び出しが取り消されていないのに、差し込まれた通信の側が取り消しを返すことがある。黙って終わらせない。
+                try Task.checkCancellation()
+                throw StackNestReopenError(.unreachable)
             case .starting(let retryAfter):
                 hasSeenStarting = true
                 limit = configuration.launchLimit
@@ -227,7 +233,7 @@ public final class StackNestReopener: Sendable {
             return .finished(.success(result))
         case 400..<600:
             guard let reason = body?["reason"] as? String else {
-                // 口はあるのに符号が無い 401・404 は、開き直しの道を知らない古い StackNest。
+                // 符号が無い 401・404 は、開き直しの道を知らない古い StackNest か、前のポートにいる別のサーバ。
                 return .finished(.failure(.init(status == 401 || status == 404 ? .unsupported : .handoffFailed)))
             }
             if status == 503, reason == "starting" { return .starting(retryDelay(outcome.retryAfter)) }

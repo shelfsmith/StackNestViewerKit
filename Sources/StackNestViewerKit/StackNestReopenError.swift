@@ -42,7 +42,11 @@ public struct StackNestReopenError: Error, Sendable, Hashable, LocalizedError {
         public static let unreachable = Code(rawValue: "unreachable")
         /// StackNest の起動の途中が、上限の時間までに終わらなかった。 / StackNest was still starting when time ran out.
         public static let startupTimedOut = Code(rawValue: "startupTimedOut")
-        /// 開き直しを知らない古い StackNest。 / This version of StackNest doesn't support reopening.
+        /// 開き直しの頼みが通じない応答。開き直しを知らない古い StackNest か、StackNest のポートが変わった後に、前の
+        /// ポートで待ち受けている別のサーバ。
+        ///
+        /// The answer didn't come from a StackNest that supports reopening: either an older StackNest, or another server
+        /// listening on StackNest's previous port after the port changed.
         public static let unsupported = Code(rawValue: "unsupported")
     }
 
@@ -107,8 +111,8 @@ enum StackNestReopenMessages {
             english: "StackNest is taking a long time to start. Try again.",
             japanese: "StackNest の起動に時間がかかっています。もう一度お試しください。"),
         .unsupported: (
-            english: "This version of StackNest can't reopen books from %@. Update StackNest.",
-            japanese: "この版の StackNest は、%@ からの開き直しに対応していません。StackNest を更新してください。"),
+            english: "%@ couldn't ask StackNest to reopen this book. Open this book from StackNest once. If this keeps happening, update StackNest.",
+            japanese: "%@ から StackNest に開き直しを頼めませんでした。StackNest からこの本を一度開き直してください。何度も起きるときは、StackNest を更新してください。"),
     ]
 
     /// コードの文言。表に無いコードは `handoffFailed` と同じ。
