@@ -238,6 +238,10 @@ public final class StackNestReopener: Sendable {
             }
             if status == 503, reason == "starting" { return .starting(retryDelay(outcome.retryAfter)) }
             let code = StackNestReopenError.Code(rawValue: reason)
+            if code == .tooManyRequests {
+                let wait = retrySeconds(outcome.retryAfter).map { Duration.seconds(min(max($0, 1), 3600)) }
+                return .finished(.failure(.init(code, retryAfter: wait)))
+            }
             return .finished(.failure(.init(serverCodes.contains(code) ? code : .handoffFailed)))
         default:
             break
@@ -253,12 +257,17 @@ public final class StackNestReopener: Sendable {
 
     /// `Retry-After` の秒数を 1〜5 秒に収める。秒数として読めなければ 1 秒。
     private static func retryDelay(_ header: String?) -> Duration {
+        .seconds(min(max(retrySeconds(header) ?? 1, 1), 5))
+    }
+
+    /// `Retry-After` の秒数。秒数として読めなければ nil。
+    private static func retrySeconds(_ header: String?) -> Int? {
         let text = header?.trimmingCharacters(in: .whitespaces) ?? ""
         guard !text.isEmpty, text.utf8.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }) else {
-            return .seconds(1)
+            return nil
         }
         // 数字だけなのに読めないのは、桁があふれたとき。
-        return .seconds(min(max(Int(text) ?? .max, 1), 5))
+        return Int(text) ?? .max
     }
 
     var urlSessionConfigurationForTesting: URLSessionConfiguration { urlSession.configuration }

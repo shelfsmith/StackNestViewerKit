@@ -135,6 +135,11 @@ the English and Japanese messages. A ticket from before StackNest's port changed
 with `unsupported`, for example, when another server is listening on the previous port). Opening the book from StackNest
 once gives you a new ticket.
 
+`tooManyRequests` のときは、`retryAfter` の時間（無ければ 1 分ほど）が過ぎるまで、もう一度頼まない。部品は自動では送り直さない。
+
+After `tooManyRequests`, don't ask again until `retryAfter` has passed (about a minute if it is nil). The kit doesn't
+resend the request by itself.
+
 ```swift
 import StackNestViewerKit
 

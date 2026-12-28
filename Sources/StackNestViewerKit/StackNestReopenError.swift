@@ -53,8 +53,18 @@ public struct StackNestReopenError: Error, Sendable, Hashable, LocalizedError {
     /// 失敗の種類。 / The kind of failure.
     public let code: Code
 
+    /// もう一度頼むまで待つ時間。`tooManyRequests` で StackNest が知らせてきたときだけ付く。
+    /// `==` はこの時間も比べるので、種類だけを見るときは `code` を比べる。
+    ///
+    /// How long to wait before asking again. Set only for `tooManyRequests`, when StackNest gives the time.
+    /// `==` compares this too, so compare `code` to check only the kind of failure.
+    public let retryAfter: Duration?
+
     /// 失敗を作る。 / Creates a failure.
-    public init(_ code: Code) { self.code = code }
+    public init(_ code: Code, retryAfter: Duration? = nil) {
+        self.code = code
+        self.retryAfter = retryAfter
+    }
 
     /// 既定の文言。`appName` を省くと `Bundle.main` の `CFBundleDisplayName` → `CFBundleName` → プロセス名。
     ///

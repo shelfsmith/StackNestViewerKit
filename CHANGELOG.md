@@ -15,6 +15,8 @@ Release notes.
   Reopening books. A viewer can reopen a book StackNest handed over earlier, from its history for example, even after the reference file has expired. Pass a saved ticket to `StackNestReopener.reopen(_:)` and StackNest hands the book over again with a new reference file (it arrives as an ordinary open). If StackNest isn't running, the kit launches it, then waits and resends until it can connect. The result is a `StackNestReopenOutcome` (`handedOver` or `preparing`), and failures are a `StackNestReopenError` with English and Japanese messages. It needs a version of StackNest that supports reopening, with reopening allowed for external viewers. Reopening from a viewer's history was qoo-oji's idea.
 - `StackNestBookReference.reopenTicket` と `StackNestReopenTicket`。参照ファイルの任意の項目 `reopenTicket` を読む。券は `Codable` で、本の記録と一緒に保存できる（秘密なので、`description`・`dump` では伏せる。保存の形は版をまたいで読める）。券が無い・形が外れる・`book` が `http` の `127.0.0.1` でポートを明示した URL でないときは nil（参照ファイルは断らない）。作る側は `with(reopenTicketToken:)` で付ける。`StackNestBookReference` の `==`・`hash(into:)` は券も比べる。券の無い参照ファイルのバイト列は前と同じ。
   `StackNestBookReference.reopenTicket` and `StackNestReopenTicket`, which read the optional `reopenTicket` key of a reference file. The ticket is `Codable` and can be saved with the viewer's record of the book (it is a secret, so `description` and `dump` redact it; the saved form stays readable across versions). nil when absent or malformed, or when `book` isn't an `http` URL on `127.0.0.1` with an explicit port (the file is still accepted). Producers attach it with `with(reopenTicketToken:)`. `StackNestBookReference`'s `==` and `hash(into:)` include the ticket. Files without a ticket encode to the same bytes as before.
+- `StackNestReopenError.retryAfter`。頼みすぎで断られたとき（`tooManyRequests`）に、もう一度頼むまで待つ時間。
+  `StackNestReopenError.retryAfter`, how long to wait before asking again after `tooManyRequests`.
 - `StackNestLauncher`。`StackNestReopener` が StackNest を起動する処理で、`StackNestReopener.Configuration.launcher` で差し替えられる。`application(at:)` は決めた場所の StackNest を起動する（開発中の版を試すときなど）。
   `StackNestLauncher`, the step `StackNestReopener` uses to launch StackNest, replaceable through `StackNestReopener.Configuration.launcher`. `application(at:)` launches the StackNest at a given location (to try a development build, for example).
 - 見立ての `StackNestStubServer` が開き直しの頼みに答える（`reopenConfiguration()`・`reopenTicketToken`・`onReopen(_:)`・`reopenRequests`）。実物の StackNest を起動せずに試せる。
@@ -26,6 +28,11 @@ Release notes.
 
 - `StackNestViewerKit` が AppKit を使うようになった（StackNest が動いているかの確かめと起動のため）。依存パッケージは増えない。`StackNestViewerKitCore` はこれまでどおり AppKit を使わない。
   `StackNestViewerKit` now uses AppKit, to check whether StackNest is running and to launch it. No package dependencies were added. `StackNestViewerKitCore` still doesn't use AppKit.
+
+### 修正 / Fixed
+
+- `makeURLSessionConfiguration` で渡された設定の `proxyConfigurations` も外すようにした（これまでは `connectionProxyDictionary` だけを空にしていた）。
+  Proxies in the `proxyConfigurations` of a configuration supplied through `makeURLSessionConfiguration` are now removed too (previously only `connectionProxyDictionary` was cleared).
 
 ## [0.3.0] - 2026-12-02
 

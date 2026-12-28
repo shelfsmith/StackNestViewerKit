@@ -229,6 +229,24 @@ struct StackNestReopenerTests {
         #expect(bench.clock.sleeps == [.seconds(seconds)])
     }
 
+    @Test("頼みすぎの失敗には、待つ時間が付く（読めなければ nil。長すぎる値は 1 時間まで）", arguments: [
+        ("12", 12), ("60", 60), ("0", 1), ("99999999999999999999999", 3600), (nil, nil), ("abc", nil), ("-1", nil),
+    ] as [(String?, Int?)])
+    func tooManyRequestsCarriesTheWait(header: String?, seconds: Int?) async {
+        let bench = Bench([.status(429, headers: header.map { ["Retry-After": $0] } ?? [:],
+                                   body: Data(#"{"reason":"tooManyRequests"}"#.utf8))])
+        let error = await #expect(throws: StackNestReopenError.self) { try await bench.reopen() }
+        #expect(error?.code == .tooManyRequests)
+        #expect(error?.retryAfter == seconds.map { .seconds($0) })
+        #expect(bench.clock.sleeps.isEmpty)
+    }
+
+    @Test("ほかの失敗には、待つ時間が付かない")
+    func otherFailuresCarryNoWait() async {
+        let bench = Bench([.status(409, headers: ["Retry-After": "5"], body: Data(#"{"reason":"libraryLocked"}"#.utf8))])
+        await #expect(throws: StackNestReopenError(.libraryLocked)) { try await bench.reopen() }
+    }
+
     @Test("待ちは残り時間を超えない")
     func waitNeverExceedsRemainingTime() async {
         let bench = Bench([.starting("5")], adjust: { $0.launchLimit = .seconds(12) })
