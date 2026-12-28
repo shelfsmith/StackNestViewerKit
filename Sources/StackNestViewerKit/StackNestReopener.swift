@@ -120,7 +120,6 @@ public final class StackNestReopener: Sendable {
         let start = configuration.now()
         var limit = configuration.runningLimit
         var hasSeenStarting = false
-        var hasCheckedRunning = false
         var launch: LaunchAttempt?
         // 抜けた後の起動の結果は、もう誰も使わない。
         defer { launch?.cancel() }
@@ -141,9 +140,9 @@ public final class StackNestReopener: Sendable {
                 delay = retryAfter
                 giveUp = StackNestReopenError(.startupTimedOut)
             case .refused:
-                // 動いているかは、最初の接続不可で 1 回だけ見る。起動の途中だと答えた後は、動いているのが分かっている。
-                if !hasSeenStarting, !hasCheckedRunning {
-                    hasCheckedRunning = true
+                // 起動するまで、接続不可のたびに見る（終了の途中の StackNest は、しばらく動いていると見える）。
+                // 起動は 1 回だけ。起動の途中だと答えた後は、動いているのが分かっているので見ない。
+                if !hasSeenStarting, launch == nil {
                     if await !configuration.launcher.isRunning() {
                         try Task.checkCancellation()
                         launch = LaunchAttempt(configuration.launcher)
@@ -216,7 +215,7 @@ public final class StackNestReopener: Sendable {
     /// 送り直してよいのは、頼みが受け付けられていないと分かる `.refused` と `.starting` だけ。
     private static func classify(_ outcome: ResponseSink.Outcome) -> Reply {
         // 上限を超えて自分で打ち切ったときも `error` は取り消しになるので、先に見る。
-        if outcome.exceededLimit { return .finished(.failure(.init(.handoffFailed))) }
+        if outcome.exceededLimit { return .finished(.failure(.init(codeWithoutReason(outcome.statusCode)))) }
         if let error = outcome.error {
             switch (error as? URLError)?.code {
             case .cancelled?: return .cancelled
@@ -233,8 +232,7 @@ public final class StackNestReopener: Sendable {
             return .finished(.success(result))
         case 400..<600:
             guard let reason = body?["reason"] as? String else {
-                // 符号が無い 401・404 は、開き直しの道を知らない古い StackNest か、前のポートにいる別のサーバ。
-                return .finished(.failure(.init(status == 401 || status == 404 ? .unsupported : .handoffFailed)))
+                return .finished(.failure(.init(codeWithoutReason(status))))
             }
             if status == 503, reason == "starting" { return .starting(retryDelay(outcome.retryAfter)) }
             let code = StackNestReopenError.Code(rawValue: reason)
@@ -247,6 +245,11 @@ public final class StackNestReopener: Sendable {
             break
         }
         return .finished(.failure(.init(.handoffFailed)))
+    }
+
+    /// 理由の符号を読めない応答のコード。401・404 は、開き直しの道を知らない古い StackNest か、前のポートにいる別のサーバ。
+    private static func codeWithoutReason(_ status: Int?) -> StackNestReopenError.Code {
+        status == 401 || status == 404 ? .unsupported : .handoffFailed
     }
 
     /// StackNest が返す符号。部品の側だけのコード（`notInstalled` など）は、応答に書かれていても受けない。

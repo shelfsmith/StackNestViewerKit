@@ -94,11 +94,12 @@ struct StackNestReopenerTests {
         }
     }
 
-    @Test("本文は 64 KiB まで。超えたら、中身が正しくても handoffFailed", arguments: [200, 401, 503])
-    func oversizedBodyIsHandoffFailed(status: Int) async throws {
+    @Test("本文は 64 KiB まで。超えたら中身を読まない（401・404 は別のサーバとみなす）", arguments: [200, 401, 404, 503])
+    func oversizedBodyIsNotRead(status: Int) async throws {
         let core = status == 200 ? #"{"result":"handedOver"}"# : #"{"reason":"starting"}"#
         let body = core + String(repeating: " ", count: 65_537 - core.utf8.count)
-        await Bench([.json(status, body)]).expectFailure(.handoffFailed, requests: 1)
+        await Bench([.json(status, body)])
+            .expectFailure(status == 401 || status == 404 ? .unsupported : .handoffFailed, requests: 1)
         if status == 200 {
             #expect(try await Bench([.json(status, String(body.dropLast()))]).reopen() == .handedOver, "ちょうどは読む")
         }
@@ -122,6 +123,29 @@ struct StackNestReopenerTests {
         await bench.expectFailure(.unreachable, requests: 11)
         #expect(bench.launcher.launches == 0)
         #expect(bench.clock.total == .seconds(5))
+    }
+
+    @Test("終了の途中の StackNest に当たっても、終了を待って 1 回だけ起動する")
+    func launchesOnceTheTerminatingAppIsGone() async throws {
+        let checks = Counter()
+        let launches = Counter()
+        let clock = FakeClock()
+        let bench = Bench(Array(repeating: .refused, count: 14) + [.json(200, #"{"result":"handedOver"}"#)],
+                          isRunning: true, clock: clock, adjust: {
+            $0.launcher = StackNestLauncher(
+                isRunning: {
+                    checks.increment()
+                    return checks.value < 3
+                },
+                launch: { launches.increment() })
+            $0.sleep = { duration in
+                clock.sleep(duration)
+                if checks.value >= 3 { _ = await waitUntil { launches.value > 0 } }
+            }
+        })
+        #expect(try await bench.reopen() == .handedOver, "起動した後は 5 秒で諦めない")
+        #expect(checks.value == 3)
+        #expect(launches.value == 1)
     }
 
     @Test("起動しても接続できなければ 30 秒で諦める")
