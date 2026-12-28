@@ -3,7 +3,7 @@ import Dispatch
 
 /// 127.0.0.1 のポートを、`URLSession` を通さずに確かめる。
 enum LoopbackPort {
-    /// 接続を拒まれたら true（待ち受けているものが無い）。つながったとき、1 秒で決まらないとき、確かめられないとき
+    /// 接続を拒まれたら true（待ち受けているものが無い）。つながったとき、0.2 秒で決まらないとき、確かめられないとき
     /// （サンドボックスで通信できないなど）は false。何も送らずに閉じる。
     static func refusesConnections(_ port: Int) async -> Bool {
         guard let port = UInt16(exactly: port), port != 0 else { return false }
@@ -36,7 +36,9 @@ enum LoopbackPort {
         if connected == 0 { return 0 }
         guard errno == EINPROGRESS else { return errno }
         var event = pollfd(fd: descriptor, events: Int16(POLLOUT), revents: 0)
-        let ready = poll(&event, 1, 1000)
+        // 127.0.0.1 ならすぐ決まる。待ち行列があふれた口では決まらないので、短く切る。
+        var ready = poll(&event, 1, 200)
+        while ready < 0, errno == EINTR { ready = poll(&event, 1, 200) }
         guard ready > 0 else { return ready == 0 ? ETIMEDOUT : errno }
         var code: Int32 = 0
         var length = socklen_t(MemoryLayout<Int32>.size)

@@ -179,14 +179,20 @@ func makeReopener(
 
 - 接続を拒まれたことは `URLError(.cannotConnectToHost)` のまま返す。StackNest の起動と送り直しは、このエラーのときに行う。
   `URLError(.networkConnectionLost)` のときは、部品が券のポートに実際につないでみて、待ち受けが無ければ同じように扱う
-  （macOS 27.3 では、接続を拒まれてもこのエラーになることがある）。ほかの通信のエラーは、すぐ `unreachable` になる。
+  （macOS 27.3 では、接続を拒まれてもこのエラーになることがある）。起動した後、最初の応答が来るまでは、確かめずに送り直す。
+  ほかの通信のエラーは、すぐ `unreachable` になる。
+- `com.apple.security.network.client` の無いビューアでは、部品はポートを確かめられず、`networkConnectionLost` は `unreachable`
+  になる。通信を任せたプロセスの側でポートにつないでみて、待ち受けが無ければ `cannotConnectToHost` に直して返す。
 - 2xx でない応答も、状態コード・本文・`Retry-After` をそのまま返す。断った理由は本文に入っている。
 - 要求を `dump` やログに出さない。`Authorization` に、期限の無い券が入っている。
 
 - Report a refused connection as `URLError(.cannotConnectToHost)`. The kit launches StackNest and resends for that error.
   For `URLError(.networkConnectionLost)`, the kit tries connecting to the ticket's port itself and does the same if nothing
-  is listening (macOS 27.3 can report a refused connection this way). Any other transport error fails with `unreachable`
-  at once.
+  is listening (macOS 27.3 can report a refused connection this way). After launching StackNest and until its first
+  response, the kit resends without that check. Any other transport error fails with `unreachable` at once.
+- In a viewer without `com.apple.security.network.client`, the kit can't check the port, so `networkConnectionLost` fails
+  with `unreachable`. In the process that does the networking, try connecting to the port yourself, and return
+  `cannotConnectToHost` instead if nothing is listening.
 - Pass non-2xx responses through with their status code, body and `Retry-After`. The body carries the reason for a refusal.
 - Don't `dump` or log the request. Its `Authorization` header contains the ticket, which has no expiry.
 

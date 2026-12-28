@@ -169,12 +169,40 @@ struct StackNestReopenerTests {
         #expect(ports.values == [bench.stub.bookURL.port])
     }
 
-    @Test("一度拒まれた後に接続が切れたら、口が立つ途中とみなして送り直す（ポートは見ない）")
-    func lostConnectionAfterARefusalIsRetried() async throws {
+    @Test("起動した後に接続が切れたら、口が立つ途中とみなして送り直す（ポートは見ない）")
+    func lostConnectionAfterLaunchingIsRetried() async throws {
         let bench = Bench([.refused, .failure(.networkConnectionLost), .json(200, #"{"result":"handedOver"}"#)],
                           isRunning: false, adjust: { $0.refusesConnections = { _ in false } })
         #expect(try await bench.reopen() == .handedOver)
         #expect(bench.stub.reopenRequests.count == 3)
+    }
+
+    @Test("StackNest が動いていると分かった後は、一度拒まれていてもポートを見て、待ち受けがあれば送り直さない")
+    func lostConnectionToARunningStackNestIsNotResent() async {
+        let running = Bench([.refused, .failure(.networkConnectionLost)], isRunning: true,
+                            adjust: { $0.refusesConnections = { _ in false } })
+        await running.expectFailure(.unreachable, requests: 2)
+        #expect(running.launcher.launches == 0)
+
+        let starting = Bench([.refused, .json(503, #"{"reason":"starting"}"#), .failure(.networkConnectionLost)],
+                             isRunning: false, adjust: { $0.refusesConnections = { _ in false } })
+        await starting.expectFailure(.unreachable, requests: 3)
+    }
+
+    @Test("ポートを確かめている間に取り消すと、CancellationError で終わる")
+    func cancellingDuringThePortCheck() async {
+        let ports = Ports()
+        let bench = Bench([.failure(.networkConnectionLost)], isRunning: true, adjust: {
+            $0.refusesConnections = { port in
+                ports.add(port)
+                try? await Task.sleep(for: .seconds(30))
+                return false
+            }
+        })
+        let task = Task { try await bench.reopen() }
+        #expect(await waitUntil { !ports.values.isEmpty })
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
     }
 
     @Test("接続が切れ続けても、上限で諦める")

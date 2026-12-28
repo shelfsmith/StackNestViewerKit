@@ -122,7 +122,6 @@ public final class StackNestReopener: Sendable {
         let start = configuration.now()
         var limit = configuration.runningLimit
         var hasSeenStarting = false
-        var hasSeenRefused = false
         var launch: LaunchAttempt?
         // 抜けた後の起動の結果は、もう誰も使わない。
         defer { launch?.cancel() }
@@ -133,9 +132,13 @@ public final class StackNestReopener: Sendable {
             var reply = Self.classify(await send(request))
             if case .connectionLost = reply {
                 try Task.checkCancellation()
-                // 一度拒まれていれば、口が立つのを待つ途中。ポートを見る間に口が立つことがあるので、見ずに送り直す。
-                var isRefused = hasSeenRefused
-                if !isRefused { isRefused = await configuration.refusesConnections(ticket.port) }
+                // 起動した後、最初の答えが来るまでは、口が立つのを待つ途中。ポートを見る間に口が立つことがあるので、
+                // 見ずに送り直す。
+                var isRefused = launch != nil && !hasSeenStarting
+                if !isRefused {
+                    isRefused = await configuration.refusesConnections(ticket.port)
+                    try Task.checkCancellation()
+                }
                 reply = isRefused ? .refused : .finished(.failure(.init(.unreachable)))
             }
             switch reply {
@@ -150,8 +153,7 @@ public final class StackNestReopener: Sendable {
                 limit = configuration.launchLimit
                 delay = retryAfter
                 giveUp = StackNestReopenError(.startupTimedOut)
-            case .connectionLost, .refused:
-                hasSeenRefused = true
+            case .connectionLost, .refused:  // `.connectionLost` は上で置き換えたので、ここには来ない。
                 // 起動するまで、接続不可のたびに見る（終了の途中の StackNest は、しばらく動いていると見える）。
                 // 起動は 1 回だけ。起動の途中だと答えた後は、動いているのが分かっているので見ない。
                 if !hasSeenStarting, launch == nil {
@@ -226,8 +228,8 @@ public final class StackNestReopener: Sendable {
         case cancelled
     }
 
-    /// 送り直すのは、頼みが受け付けられていないと分かる `.refused` と `.starting`、待ち受けが無いと確かめた
-    /// `.connectionLost` だけ。
+    /// 送り直すのは、頼みが受け付けられていないと分かる `.refused` と `.starting`、待ち受けが無いと確かめたか、
+    /// 起動して最初の答えを待つ間の `.connectionLost` だけ。
     private static func classify(_ outcome: ResponseSink.Outcome) -> Reply {
         // 上限を超えて自分で打ち切ったときも `error` は取り消しになるので、先に見る。
         if outcome.exceededLimit { return .finished(.failure(.init(codeWithoutReason(outcome.statusCode)))) }
