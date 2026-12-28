@@ -1,4 +1,5 @@
 import Foundation
+import Network
 
 /// 1 冊を読む間のセッション。manifest・ページ・表紙・書き戻しの要求は、すべてここの 1 本の道（`perform`）を通る:
 /// つなぐ宛先の制限・期限の確認・ヘッダの付与・同じ要求の 1 件へのまとめ・リダイレクトの拒否・本文の上限。
@@ -446,6 +447,8 @@ public final class StackNestBookSession: @unchecked Sendable {
         configuration.waitsForConnectivity = false
         // Never use a proxy: an empty dictionary disables system and PAC proxies, so the token goes only to the book origin.
         configuration.connectionProxyDictionary = [:]
+        // Explicit proxies are a separate setting that the dictionary doesn't clear.
+        configuration.proxyConfigurations = []
         configuration.timeoutIntervalForResource = (waitLimit + resourceTimeoutMargin).timeInterval
         configuration.httpMaximumConnectionsPerHost = max(maxConcurrentRequests, 1)
         return configuration

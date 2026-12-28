@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import StackNestViewerKitTesting
 import Testing
 
@@ -375,6 +376,7 @@ struct StackNestSessionRequestTests {
         host.protocolClasses = [] // 何を返しても外す
         // A host-supplied proxy (dead port) must not survive hardening.
         host.connectionProxyDictionary = ["HTTPEnable": 1, "HTTPProxy": "127.0.0.1", "HTTPPort": 9]
+        host.proxyConfigurations = [ProxyConfiguration(httpCONNECTProxy: .hostPort(host: "127.0.0.1", port: 9))]
         let session = try makeSession(stub) { $0.makeURLSessionConfiguration = { host } }
         // ホストの設定は書き換えない（コピーに手を入れる）。
         #expect(host.urlCache != nil)
@@ -387,6 +389,8 @@ struct StackNestSessionRequestTests {
         #expect(configuration.urlCredentialStorage == nil)
         #expect(configuration.httpShouldSetCookies == false)
         #expect(configuration.waitsForConnectivity == false)
+        #expect(configuration.proxyConfigurations.isEmpty, "明示のプロキシも使わない")
+        #expect(!host.proxyConfigurations.isEmpty, "渡された設定は書き換えない")
         #expect(configuration.connectionProxyDictionary?.isEmpty == true, "プロキシは使わない（鍵は book の宛先にだけ送る）")
         #expect(configuration.requestCachePolicy == .reloadIgnoringLocalCacheData)
         #expect(configuration.timeoutIntervalForResource == 30, "waitLimit 25 秒＋上乗せ 5 秒（待つ人のいない先読みの歯止め）")
