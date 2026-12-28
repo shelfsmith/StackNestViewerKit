@@ -177,13 +177,16 @@ func makeReopener(
 }
 ```
 
-- 接続を拒まれたことは `URLError(.cannotConnectToHost)` のまま返す。StackNest の起動と送り直しは、このエラーのときだけ行う。
-  ほかの通信のエラーは、すぐ `unreachable` になる。
+- 接続を拒まれたことは `URLError(.cannotConnectToHost)` のまま返す。StackNest の起動と送り直しは、このエラーのときに行う。
+  `URLError(.networkConnectionLost)` のときは、部品が券のポートに実際につないでみて、待ち受けが無ければ同じように扱う
+  （macOS 27.3 では、接続を拒まれてもこのエラーになることがある）。ほかの通信のエラーは、すぐ `unreachable` になる。
 - 2xx でない応答も、状態コード・本文・`Retry-After` をそのまま返す。断った理由は本文に入っている。
 - 要求を `dump` やログに出さない。`Authorization` に、期限の無い券が入っている。
 
-- Report a refused connection as `URLError(.cannotConnectToHost)`. The kit launches StackNest and resends only for that
-  error; any other transport error fails with `unreachable` at once.
+- Report a refused connection as `URLError(.cannotConnectToHost)`. The kit launches StackNest and resends for that error.
+  For `URLError(.networkConnectionLost)`, the kit tries connecting to the ticket's port itself and does the same if nothing
+  is listening (macOS 27.3 can report a refused connection this way). Any other transport error fails with `unreachable`
+  at once.
 - Pass non-2xx responses through with their status code, body and `Retry-After`. The body carries the reason for a refusal.
 - Don't `dump` or log the request. Its `Authorization` header contains the ticket, which has no expiry.
 

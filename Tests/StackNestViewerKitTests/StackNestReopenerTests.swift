@@ -148,6 +148,54 @@ struct StackNestReopenerTests {
         #expect(launches.value == 1)
     }
 
+    // MARK: - 接続を拒まれたことが「接続が切れた」で届く macOS（27.3 で確認）
+
+    @Test("接続が切れたと言われても、ポートが拒んでいれば起動して送り直す")
+    func lostConnectionToAClosedPortLaunches() async throws {
+        let bench = Bench([.failure(.networkConnectionLost), .refused, .failure(.networkConnectionLost),
+                           .json(200, #"{"result":"handedOver"}"#)], isRunning: false,
+                          adjust: { $0.refusesConnections = { _ in true } })
+        #expect(try await bench.reopen() == .handedOver)
+        #expect(await waitUntil { bench.launcher.launches == 1 })
+        #expect(bench.stub.reopenRequests.count == 4)
+    }
+
+    @Test("確かめるのは券のポート")
+    func checksThePortOfTheTicket() async throws {
+        let ports = Ports()
+        let bench = Bench([.failure(.networkConnectionLost)], isRunning: true,
+                          adjust: { $0.refusesConnections = { ports.add($0); return false } })
+        await bench.expectFailure(.unreachable, requests: 1)
+        #expect(ports.values == [bench.stub.bookURL.port])
+    }
+
+    @Test("一度拒まれた後に接続が切れたら、口が立つ途中とみなして送り直す（ポートは見ない）")
+    func lostConnectionAfterARefusalIsRetried() async throws {
+        let bench = Bench([.refused, .failure(.networkConnectionLost), .json(200, #"{"result":"handedOver"}"#)],
+                          isRunning: false, adjust: { $0.refusesConnections = { _ in false } })
+        #expect(try await bench.reopen() == .handedOver)
+        #expect(bench.stub.reopenRequests.count == 3)
+    }
+
+    @Test("接続が切れ続けても、上限で諦める")
+    func lostConnectionsStopAtTheLimit() async {
+        let bench = Bench([.failure(.networkConnectionLost)], isRunning: true,
+                          adjust: { $0.refusesConnections = { _ in true } })
+        await bench.expectFailure(.unreachable, requests: 11)
+        #expect(bench.launcher.launches == 0)
+        #expect(bench.clock.total == .seconds(5))
+    }
+
+    @Test("ポートの確かめ: 待ち受けている間は拒まれず、閉じた後は拒まれる")
+    func loopbackPortCheck() async throws {
+        let listener = try LoopbackListener()
+        #expect(await LoopbackPort.refusesConnections(listener.port) == false)
+        listener.stop()
+        #expect(await LoopbackPort.refusesConnections(listener.port))
+        #expect(await LoopbackPort.refusesConnections(0) == false)
+        #expect(await LoopbackPort.refusesConnections(70_000) == false)
+    }
+
     @Test("起動しても接続できなければ 30 秒で諦める")
     func givesUpAfterLaunchLimit() async {
         let bench = Bench([.refused], isRunning: false)
@@ -605,6 +653,43 @@ private final class HangingLaunch: @unchecked Sendable {
         }
         waiting?.resume()
     }
+}
+
+private final class Ports: @unchecked Sendable {
+    private let lock = NSLock()
+    private var ports: [Int] = []
+
+    var values: [Int] { lock.withLock { ports } }
+    func add(_ port: Int) { lock.withLock { ports.append(port) } }
+}
+
+/// 127.0.0.1 の空きポートで待ち受けるだけのソケット。
+private final class LoopbackListener {
+    let port: Int
+    private let descriptor: Int32
+
+    init() throws {
+        descriptor = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let descriptor = descriptor
+        let result = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(descriptor, $0, length) == 0 ? getsockname(descriptor, $0, &length) : -1
+            }
+        }
+        port = Int(UInt16(bigEndian: address.sin_port))
+        guard result == 0, Darwin.listen(descriptor, 4) == 0 else {
+            close(descriptor)
+            throw POSIXError(.EADDRNOTAVAIL)
+        }
+    }
+
+    /// 待ち受けをやめる。1 回だけ呼ぶ。
+    func stop() { close(descriptor) }
 }
 
 private final class Counter: @unchecked Sendable {

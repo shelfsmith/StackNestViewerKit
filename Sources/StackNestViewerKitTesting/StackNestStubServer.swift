@@ -220,6 +220,8 @@ public final class StackNestStubServer: @unchecked Sendable {
         var configuration = StackNestReopener.Configuration()
         configuration.makeURLSessionConfiguration = self.configuration().makeURLSessionConfiguration
         configuration.launcher = StackNestLauncher(isRunning: { true }, launch: {})
+        // 見立てのポートには実物の口が無いので、実際にはつながない。
+        configuration.refusesConnections = { _ in false }
         return configuration
     }
 
