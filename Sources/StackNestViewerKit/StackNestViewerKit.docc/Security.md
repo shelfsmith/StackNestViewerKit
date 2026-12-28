@@ -8,11 +8,13 @@ How the kit handles the token and where it connects.
 
 参照ファイルの `token` はその本だけに使える、最長 30 日の秘密（中継されたリモートの本では、30 日とリモートの鍵の期限の早い方）。部品はメモリの中だけで使い、``StackNestBookReference`` は
 `Codable` ではなく、`description`・`dump` では `<redacted>` になる。ホストも鍵を保存しない（履歴・コレクション・
-書き出し・ログに入れない）。本の同一性には参照ファイルのパスを使う（`book` の URL は開くたびに変わることがある）。
+書き出し・ログに入れない）。本の同一性には manifest の `bookIdentity` を使う。無ければ（StackNest やリモートの
+サーバが古いとき）、前に開いた本と同じかは見分けられない（参照ファイルのパスは題名を変えると、`book` の URL は開くたびに変わることがある）。
 
 The token is a secret for one book, valid for at most 30 days (for relayed remote books, until the earlier of 30 days and the remote key's expiry). The kit keeps it in memory only; ``StackNestBookReference`` isn't
-`Codable` and redacts the token in descriptions and dumps. Hosts shouldn't store it either (not in history, collections, exports or logs). Use the reference file's
-path to identify the book (the `book` URL can change each time the book is opened).
+`Codable` and redacts the token in descriptions and dumps. Hosts shouldn't store it either (not in history, collections, exports or logs). Use the
+manifest's `bookIdentity` to identify the book. When it is absent (an older StackNest or remote server), treat the book as
+one you can't recognise again (the reference file's path can change when the book is renamed, and the `book` URL each time it is opened).
 
 ## 開き直しの券 / The Reopen Ticket
 

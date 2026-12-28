@@ -108,11 +108,14 @@ minor release can break the API, so stay within one minor version.
    Catch with `switch error.code { … default: … }` (the code is an open set) and leave the rest to the English and
    Japanese text of `error.message()`.
 10. **ライブラリの機能（推奨） / Library features (recommended)**: 鍵（`token`）を保存しない。開き直しの券
-    （`reopenTicket`）は、秘密として保存してよい。本の同一性は参照ファイルのパスで取る（`book`
-    の URL は開くたびに変わることがある）。参照ファイルの本はコレクション・書き出し・メタデータに入れない（期限が
-    切れると読めなくなり、StackNest が参照ファイルを消す）。
-    Never store the token (the reopen ticket, `reopenTicket`, may be saved as a secret); identify the book by the
-    reference file's path; keep reference books out of collections, exports and metadata.
+    （`reopenTicket`）は、秘密として保存してよい。本の同一性は manifest の `bookIdentity` で
+    見る。無ければ（StackNest やリモートのサーバが古いとき）、前に開いた本と同じかは見分けられない
+    （参照ファイルのパスは題名を変えると、`book` の URL は開くたびに変わることがある）。参照ファイルの本はコレクション・書き出し・
+    メタデータに入れない（期限が切れると読めなくなり、StackNest が参照ファイルを消す）。
+    Never store the token (the reopen ticket, `reopenTicket`, may be saved as a secret); identify the book by
+    the manifest's `bookIdentity`, and when it is absent (an older StackNest or remote server) treat the book as one you
+    can't recognise again (the reference file's path can change when the book is renamed, and the `book` URL each time it is opened);
+    keep reference books out of collections, exports and metadata.
 11. **開き直し（任意） / Reopening (optional)**: 参照ファイルの `reopenTicket` を本の記録と一緒に保存し、利用者の操作から
     `StackNestReopener.reopen(_:)` を呼ぶと、StackNest が本を渡し直す（対応した版の StackNest で、開き直しを許可したとき）。
     詳しくは DocC の「本の開き直し」と
