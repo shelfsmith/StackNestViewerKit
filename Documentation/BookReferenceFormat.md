@@ -283,4 +283,4 @@ API の詳しい仕様は StackNest のサーバが配る `/openapi.yaml`（`/do
 | 2026-12-02 | `manifest` の `bookIdentity`（本の同一性）を書き足した |
 | 2026-12-02 | `manifest?pageNames=1` の `pageNames`（ページの名前）を書き足した |
 | 2026-12-02 | 参照ファイルの `handoff`（いっしょに渡した本の組）を書き足した |
-| 2026-12-27 | 参照ファイルの `reopenTicket`（開き直しの券）と、渡し直しを頼む `POST /api/v1/viewer/reopen` を書き足した |
+| 2026-12-29 | 参照ファイルの `reopenTicket`（開き直しの券）と、渡し直しを頼む `POST /api/v1/viewer/reopen` を書き足した |

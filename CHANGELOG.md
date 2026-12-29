@@ -9,6 +9,8 @@ Release notes.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-29
+
 ### 追加 / Added
 
 - 本の開き直し。ビューアの履歴などから、StackNest が前に渡した本を、参照ファイルの期限が切れた後でも開き直せる。`StackNestReopener.reopen(_:)` に保存しておいた券を渡すと、StackNest が新しい参照ファイルで本を渡し直す（本はいつもの「開く」として届く）。StackNest が動いていなければ起動し、つながるまで待って送り直す。結果は `StackNestReopenOutcome`（`handedOver`・`preparing`）、失敗は英日の文言を持つ `StackNestReopenError`。対応した版の StackNest で、外部ビューアからの開き直しを許可したときに使える。ビューアの履歴からの開き直しは qoo-oji さんの発案。

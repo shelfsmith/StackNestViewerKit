@@ -283,4 +283,4 @@ Changes to this document that don't change the format version.
 | 2026-12-02 | Added `bookIdentity` (the book's identity) to `manifest` |
 | 2026-12-02 | Added `pageNames` (the page names) to `manifest?pageNames=1` |
 | 2026-12-02 | Added `handoff` (the group of books handed over together) to the reference file |
-| 2026-12-27 | Added `reopenTicket` (the reopen ticket) to the reference file, and `POST /api/v1/viewer/reopen` for asking StackNest to hand a book over again |
+| 2026-12-29 | Added `reopenTicket` (the reopen ticket) to the reference file, and `POST /api/v1/viewer/reopen` for asking StackNest to hand a book over again |
