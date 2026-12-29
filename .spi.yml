@@ -1,0 +1,6 @@
+# Swift Package Index の設定。説明文書（DocC）を生成して載せてもらう対象を並べる（先頭が入口になる）。
+# Swift Package Index settings: the targets whose DocC documentation is built and hosted. The first is the landing page.
+version: 1
+builder:
+  configs:
+    - documentation_targets: [StackNestViewerKit, StackNestViewerKitCore]
